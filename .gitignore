@@ -1,0 +1,7 @@
+build/
+vst3sdk/
+stubs/*.framework/
+stubs/*.tbd
+__pycache__/
+*.zip
+.DS_Store

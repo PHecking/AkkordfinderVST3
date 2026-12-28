@@ -1,0 +1,109 @@
+// Plattformunabhaengige Oberflaeche: zeichnet ueber Canvas, liefert Aktionen an die Plattform.
+#pragma once
+#include "model.h"
+
+namespace akf {
+
+struct Rect { double x, y, w, h; bool has (double px, double py) const { return px >= x && py >= y && px < x + w && py < y + h; } };
+
+struct Canvas {
+	virtual ~Canvas () = default;
+	virtual void fill (Rect r, uint32_t rgba, double radius = 0) = 0;
+	virtual void stroke (Rect r, uint32_t rgba, double radius, double width, bool dashed = false) = 0;
+	virtual void line (double x0, double y0, double x1, double y1, uint32_t rgba, double width) = 0;
+	virtual void circle (double cx, double cy, double r, uint32_t rgba) = 0;
+	virtual void text (const std::string& s, double x, double y, double size, bool bold, uint32_t rgba) = 0; // x,y = oben links
+	virtual double textWidth (const std::string& s, double size, bool bold) = 0;
+	virtual void pushClip (Rect r) = 0;
+	virtual void popClip () = 0;
+};
+
+enum class Action { None, OpenFile, SaveFile, BeginDrag, Changed, SaveSettings, LoadSettings };
+
+class Ui {
+public:
+	static constexpr int kW = 840, kH = 470;          // Entwurfsgroesse (100 %)
+	static constexpr int kMinW = 630, kMinH = 353, kMaxW = 3360, kMaxH = 1880;
+	static constexpr int kFps = 30;                    // so oft ruft die Plattform tick() auf
+	explicit Ui (Model& m) : m_ (m) { setSize (kW, kH); }
+	// Skaliert alles gleichmaessig; ueberzaehlige Breite/Hoehe bekommt die Notenansicht.
+	// draw() und Mausmethoden rechnen in logischen Einheiten (Pixel / scale()).
+	void setSize (double w, double h);
+	double scale () const { return scale_; }
+	static void clampSize (int& w, int& h);
+	Rect gripRect () const { return {w_ - 16, h_ - 16, 16, 16}; }
+	void draw (Canvas& c);
+	Action mouseDown (double x, double y);
+	Action mouseDragged (double x, double y);  // BeginDrag, sobald aus der Zugflaeche gezogen wird
+	Action mouseUp (double x, double y);
+	bool wheel (double dx, double dy);
+	// Pfeiltasten: Fokus zum vorigen (-1) / naechsten (+1) Akkord. true = Taste verbraucht.
+	// Aenderungen muessen dabei nicht gesichert werden, jeder Klick im Editor gilt sofort.
+	bool moveFocus (int dir);
+	bool editing () const { return sel_ >= 0; }
+	bool magnify (double x, double y, double amount); // Pinch: amount > 0 vergroessert, Punkt unter dem Zeiger bleibt stehen
+	bool resetZoom (double x, double y);
+	bool tick ();                              // true = neu zeichnen
+	void setDropHover (bool h) { hover_ = h; }
+	void setMessage (const char* de, const char* en) { msg_[0] = de; msg_[1] = en; msgTicks_ = 5 * kFps; }
+	const char* tr (const char* de, const char* en) const { return set_.lang ? en : de; }
+	void clearMessage () { msgTicks_ = 0; }
+	Rect dragRect () const;
+	bool overBorder () const { return hoverQ_ >= 0; }  // Zeiger ueber einer ziehbaren Akkordgrenze
+	bool mouseMoved (double x, double y);              // true = neu zeichnen
+	bool hasSong () const { return !song_.notes.empty () && !ana_.bars.empty (); }
+	bool hasChords () const { return !ana_.chords.empty (); }
+private:
+	struct Seg { const char* label; std::vector<const char*> items; int Settings::*field; Rect r; };
+	std::vector<Seg> segs () const;
+	void drawSettings (Canvas& c);
+	Rect swatch (int i) const;
+	Rect langRect (int i) const { return {main_.x + main_.w - 16 - 180 + i * 90., main_.y + 6, 90, 23}; }
+	Rect germanRect (int i) const { return {main_.x + 574 + i * 105., main_.y + 117, 105, 24}; }
+	Rect extrasRect () const { return {main_.x + 146, main_.y + 146, 400, 24}; }
+	Rect namesRect (int i) const { return {main_.x + 146 + i * 140., main_.y + 117, 140, 24}; }
+	Rect fileButton (int i) const;
+	// --- Akkorde bearbeiten ---
+	enum class Ed { Root, Type, Bass, Split, Join, Remove, Auto, Undo, Done };
+	struct EdBtn { Ed what; int val; Rect r; std::string label; bool on, enabled; };
+	Rect lane () const { return {main_.x + 8, main_.y + main_.h - 50, main_.w - 16, 40}; }
+	Rect editor () const { return {main_.x + 8, main_.y + main_.h - 56 - 158, main_.w - 16, 158}; }
+	std::vector<EdBtn> editorButtons () const;
+	void drawEditor (Canvas& c);
+	Action editorClick (double x, double y);
+	double qAt (double x) const { return (x - main_.x - 8 + scroll_) / ppq (main_.w - 16); }
+	int chordAt (double q) const;
+	int selected () const { return sel_ < 0 ? -1 : chordAt (sel_); }
+	int borderAt (double x, double y) const;   // Index in borders_-Reihenfolge: 2*i linker, 2*i+1 rechter Rand
+	void beginBorder (int b);
+	bool moveBorder (double q);
+	void clickLane (double x);
+	double hoverQ_ = -1;                       // Zeitpunkt der Grenze unter dem Zeiger
+	double sel_ = -1;                          // Zeitpunkt im gewaehlten Akkord, -1 = Editor zu
+	struct Border { bool l = false, r = false, moved = false, selR = false; Chord L, R; double t = 0, at = 0, lo = 0, hi = 0; std::vector<Edit> base; } bd_;
+
+	void sync ();
+	void drawTimeline (Canvas& c, Rect r);
+	double ppq (double width) const;
+	double playQ () const { return m_.hostPos - song_.origin; }  // Playhead relativ zum Stueck
+	bool playInSong () const { return m_.hostValid && !ana_.bars.empty () && playQ () >= 0 && playQ () < ana_.bars.back (); }
+	bool playVisible () const;
+	bool trackPlayhead ();
+	// Zeile unter der Export-Flaeche, auf Hoehe der untersten Einstellung
+	Rect outRect () const { return {drag_.x, drag_.y + 114, 116, 28}; }
+	Rect originRect () const { return {drag_.x + 124, drag_.y + 114, 116, 28}; }
+	Model& m_;
+	double w_ = kW, h_ = kH, scale_ = 1;
+	Rect main_, open_, clear_, setR_, drag_, save_;
+	bool showSettings_ = false;
+	Song song_; Analysis ana_; Settings set_;
+	int ver_ = -1;
+	double scroll_ = 0, zoom_ = 1;
+	double lastPos_ = -1e9, drawnX_ = -1e9; bool lastPlay_ = false, follow_ = true;
+	bool hover_ = false;
+	const char* msg_[2] = {"", ""}; int msgTicks_ = 0;
+	enum class Press { None, Drag, Panel, Open, Save, Clear, Settings, Origin, Default, SaveSet, LoadSet, Lane, Border } press_ = Press::None;
+	double px_ = 0, py_ = 0;
+};
+
+} // namespace akf

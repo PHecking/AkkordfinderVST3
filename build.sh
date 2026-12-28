@@ -1,0 +1,77 @@
+#!/bin/bash
+# Baut Akkordfinder.vst3.
+#   ./build.sh mac   Universal-Bundle fuer Apple Silicon und Intel   -> build/mac
+#   ./build.sh win   64-Bit-Windows (nur unter Linux/macOS mit Zig)  -> build/win
+# Mac:   braucht die Xcode Command Line Tools (xcode-select --install)
+# Linux: braucht Zig (pip install ziglang); fuer "mac" zusaetzlich LLVM (lld, lipo) und rcodesign (RCODESIGN=/pfad)
+# Das VST3-SDK (MIT-Lizenz) wird bei Bedarf geladen oder ueber VST3SDK=/pfad angegeben.
+set -euo pipefail
+cd "$(dirname "$0")"
+WHAT=${1:-mac}
+SDK=${VST3SDK:-$PWD/vst3sdk}
+if [ ! -d "$SDK/pluginterfaces/base" ]; then
+	git clone --depth 1 https://github.com/steinbergmedia/vst3sdk "$SDK"
+	git -C "$SDK" submodule update --init --depth 1 base pluginterfaces public.sdk
+fi
+SRC=(src/{song,chords,edits,model,ui,plugin,platform_$WHAT}.cpp)
+[ $WHAT = win ] && MAIN=dllmain || MAIN=macmain
+for f in base/source/{baseiids,fbuffer,fdebug,fobject,fstreamer,fstring,updatehandler}.cpp base/thread/source/flock.cpp \
+	pluginterfaces/base/{conststringtable,coreiids,funknown,ustring}.cpp \
+	public.sdk/source/common/{commoniids,pluginview,memorystream}.cpp public.sdk/source/main/{$MAIN,moduleinit,pluginfactory}.cpp \
+	public.sdk/source/vst/{vstbus,vstcomponentbase,vstinitiids,vstparameters,vstsinglecomponenteffect}.cpp; do SRC+=("$SDK/$f"); done
+export ZIG_GLOBAL_CACHE_DIR=${ZIG_GLOBAL_CACHE_DIR:-$PWD/build/zig}
+B=build/$WHAT; OUT=$B/Akkordfinder.vst3
+rm -rf $B; mkdir -p $B
+FLAGS=(-std=c++17 -O2 -DRELEASE=1 -DNDEBUG -fvisibility=hidden -I"$SDK" -I. -Wno-deprecated-declarations -Wno-multichar)
+
+compile() { # Objektordner, Compiler...
+	local dir=$1 i=0; shift; mkdir -p $dir; OBJ=()
+	for f in "${SRC[@]}"; do local o=$dir/$((i++)).o; OBJ+=($o); "$@" "${FLAGS[@]}" -c "$f" -o $o; done
+}
+
+if [ $WHAT = win ]; then
+	CXX=(python3 -m ziglang c++ -target x86_64-windows-gnu)
+	FLAGS+=(-DUNICODE -D_UNICODE)
+	compile $B/obj "${CXX[@]}"
+	mkdir -p $OUT/Contents/{x86_64-win,Resources}
+	"${CXX[@]}" -shared -s -o $B/Akkordfinder.dll "${OBJ[@]}" -lgdiplus -lgdi32 -luser32 -lole32 -loleaut32 -luuid -lshell32 -lcomdlg32 -ladvapi32
+	cp "$SDK/LICENSE.txt" $OUT/Contents/Resources/LICENSE-VST3-SDK.txt
+	mv $B/Akkordfinder.dll $OUT/Contents/x86_64-win/Akkordfinder.vst3
+	echo "Fertig: $PWD/$OUT"; exit
+fi
+
+mkdir -p $OUT/Contents/{MacOS,Resources}
+BIN=$OUT/Contents/MacOS/Akkordfinder
+FLAGS+=(-fblocks)
+FW=(-framework CoreFoundation -framework CoreGraphics -framework AppKit)
+if [ "$(uname)" = Darwin ]; then
+	SLICES=()
+	for t in arm64:11.0 x86_64:10.15; do
+		CXX=(clang++ -arch ${t%:*} -mmacosx-version-min=${t#*:})
+		compile $B/${t%:*} "${CXX[@]}"
+		"${CXX[@]}" -bundle -o $B/${t%:*}/bin "${OBJ[@]}" "${FW[@]}" -lobjc; SLICES+=($B/${t%:*}/bin)
+	done
+	lipo -create "${SLICES[@]}" -output $BIN
+else
+	# Zig kann keine MH_BUNDLE-Dateien linken: Zig liefert libc++ und libSystem-Stub, lld linkt
+	python3 stubs/gen.py libsystem
+	FLAGS+=(-Ishim); LINK=(-Fstubs "${FW[@]}" stubs/libobjc.tbd); SLICES=()
+	for t in arm64:aarch64:11.0 x86_64:x86_64:10.15; do
+		IFS=: read -r arch zarch min <<< $t
+		export ZIG_GLOBAL_CACHE_DIR=$PWD/build/zig-$arch # je Architektur getrennt: hier liegen libc++.a usw.
+		CXX=(python3 -m ziglang c++ -target $zarch-macos.$min)
+		compile $B/$arch "${CXX[@]}"
+		"${CXX[@]}" -shared -o $B/$arch/tmp.dylib "${OBJ[@]}" "${LINK[@]}"
+		L=(); for a in libc++.a libc++abi.a libcompiler_rt.a; do L+=("$(find "$ZIG_GLOBAL_CACHE_DIR" -name $a | head -1)"); done
+		"${LLD:-ld64.lld-18}" -bundle -arch $arch -platform_version macos $min 14.0 -dead_strip -adhoc_codesign \
+			-exported_symbol _GetPluginFactory -exported_symbol _bundleEntry -exported_symbol _bundleExit \
+			-o $B/$arch/bin "${OBJ[@]}" "${L[@]}" "${LINK[@]}" stubs/libSystem.tbd
+		SLICES+=($B/$arch/bin)
+	done
+	"${LIPO:-llvm-lipo-18}" -create "${SLICES[@]}" -output $BIN
+fi
+chmod 755 $BIN
+cp "$SDK/LICENSE.txt" $OUT/Contents/Resources/LICENSE-VST3-SDK.txt
+cp Info.plist $OUT/Contents/; printf 'BNDL????' > $OUT/Contents/PkgInfo
+if [ "$(uname)" = Darwin ]; then codesign --force --sign - $OUT; else "${RCODESIGN:-rcodesign}" sign $OUT; fi
+echo "Fertig: $PWD/$OUT"
