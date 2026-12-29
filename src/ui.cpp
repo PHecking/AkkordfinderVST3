@@ -43,6 +43,8 @@ void Ui::setSize (double w, double h)
 	save_ = {drag_.x + 12, drag_.y + 72, 216, 26};
 }
 
+static bool blackKey (int pitch) { return 0b010101001010 >> ((pitch + 120) % 12) & 1; }
+
 std::vector<Ui::Seg> Ui::segs () const
 {
 	const double x = 146, w = drag_.x - 18 - x, h = 28, y = drag_.y;
@@ -62,7 +64,7 @@ void Ui::sync ()
 	if (v == ver_) return;
 	std::string old = song_.name; size_t on = song_.notes.size ();
 	song_ = m_.song (); ana_ = m_.analysis (); set_ = m_.settings ();
-	if (song_.name != old || song_.notes.size () != on) { scroll_ = 0; zoom_ = 1; sel_ = -1; if (ver_ >= 0) showSettings_ = false; }
+	if (song_.name != old || song_.notes.size () != on) { zoom_ = 1; sel_ = -1; scroll_ = song_.notes.empty () ? 0 : std::floor (song_.notes.front ().on) * ppq (tl ().w) - 20; if (ver_ >= 0) showSettings_ = false; }
 	ver_ = v;
 	hoverQ_ = -1;
 	if (selected () < 0) sel_ = -1;
@@ -72,7 +74,37 @@ double Ui::ppq (double width) const
 {
 	double total = ana_.bars.empty () ? 1 : std::max (1.0, ana_.bars.back ());
 	const double fit = width / total; // kleinste Stufe: ganzes Stueck sichtbar
-	return std::clamp (std::max (fit, 26.0) * zoom_, fit, std::max (fit, 480.0));
+	return std::clamp (baseZoom (fit) * zoom_, fit, std::max (fit, 480.0));
+}
+
+// Klaviatur wie im Key-Editor: jede Halbtonzeile der Notenansicht trifft ihre Taste
+void Ui::drawKeys (Canvas& c, double top, double nh, int lo, int hi, bool sounding)
+{
+	const uint32_t white = 0xe8eaeeff, black = 0x1f2228ff, gap = 0x9298a4ff;
+	const Rect K {main_.x + 8, top, kKeys - 4, nh * (hi - lo + 1)};
+	const double bw = K.w * .6;
+	auto y = [&] (int p) { return top + (hi - p) * nh; };
+	bool on[128] = {};
+	if (sounding) { const double q = playQ (); for (auto& n : song_.notes) if (n.on <= q && q < n.off) on[n.pitch & 127] = true; }
+	c.pushClip (K);
+	c.fill (K, white);
+	for (int p = lo; p <= hi; ++p) if (!blackKey (p) && p >= 0 && p < 128 && on[p]) {
+		// weisse Tasten reichen bis zur Mitte der schwarzen Nachbarn
+		const double a = y (p) - (blackKey (p + 1) ? nh / 2 : 0), b = y (p) + nh + (blackKey (p - 1) ? nh / 2 : 0);
+		c.fill ({K.x, a, K.w, b - a}, kAccent);
+	}
+	for (int p = lo; p <= hi; ++p) {
+		const int pc = (p + 120) % 12;
+		if (blackKey (p)) c.line (K.x + bw, y (p) + nh / 2, K.x + K.w, y (p) + nh / 2, gap, .75);
+		else if (pc == 4 || pc == 11) c.line (K.x, y (p), K.x + K.w, y (p), gap, .75);
+	}
+	for (int p = lo; p <= hi; ++p) if (blackKey (p)) c.fill ({K.x, y (p) + nh * .06, bw, nh * .88}, p >= 0 && p < 128 && on[p] ? kAccent : black, std::min (1.5, nh / 4));
+	if (nh * 12 >= 16) for (int p = lo; p <= hi; ++p) if (p % 12 == 0) {
+		const std::string s = "C" + std::to_string (p / 12 - 2); // MIDI-Note 60 = C3
+		const double sz = std::clamp (nh * 1.4, 7.5, 10.0);
+		c.text (s, K.x + K.w - 3 - c.textWidth (s, sz, true), y (p) + nh * .25 - sz * .6 + nh / 2 - nh * .25, sz, true, black);
+	}
+	c.popClip ();
 }
 
 void Ui::drawTimeline (Canvas& c, Rect r)
@@ -87,19 +119,28 @@ void Ui::drawTimeline (Canvas& c, Rect r)
 #endif
 	auto X = [&] (double q) { return r.x + q * k - off; };
 	const double top = r.y + 22, laneH = 46, bottom = r.y + r.h - laneH - 6;
+	int lo = 127, hi = 0;
+	for (auto& n : song_.notes) { lo = std::min (lo, n.pitch); hi = std::max (hi, n.pitch); }
+	if (hi - lo < 18) { int m = (hi + lo) / 2; lo = m - 9; hi = m + 9; }
+	--lo; ++hi;
+	const double nh = (bottom - top) / (hi - lo + 1);
+	drawKeys (c, top, nh, lo, hi, playInSong ());
 	c.pushClip (r);
+	// Zeilen der schwarzen Tasten abgedunkelt, Oktavlinien unter jedem C
+	for (int p = lo; p <= hi; ++p) {
+		const double y = top + (hi - p) * nh;
+		if (blackKey (p)) c.fill ({r.x, y, r.w, nh}, (T.bg & 0xffffff00) | 0x70);
+		if (p % 12 == 0) c.line (r.x, y + nh, r.x + r.w, y + nh, T.line, 1);
+	}
+	const int firstBar = Model::startBar (song_);
 	double lastLabel = -1e9;
 	for (size_t i = 0; i < ana_.bars.size (); ++i) {
 		double x = X (ana_.bars[i]);
 		if (x < r.x - 60 || x > r.x + r.w + 1) continue;
 		const bool label = i + 1 < ana_.bars.size () && x - lastLabel > 28;
 		if (label || i + 1 == ana_.bars.size () || (ana_.bars[i + 1] - ana_.bars[i]) * k > 8) c.line (x, r.y + 4, x, r.y + r.h, T.line, 1);
-		if (label) { c.text (std::to_string (i + 1), x + 5, r.y + 4, 10, false, T.dim); lastLabel = x; }
+		if (label) { c.text (std::to_string (firstBar + (int)i), x + 5, r.y + 4, 10, false, T.dim); lastLabel = x; }
 	}
-	int lo = 127, hi = 0;
-	for (auto& n : song_.notes) { lo = std::min (lo, n.pitch); hi = std::max (hi, n.pitch); }
-	if (hi - lo < 18) { int m = (hi + lo) / 2; lo = m - 9; hi = m + 9; }
-	double nh = (bottom - top) / (hi - lo + 1);
 	for (auto& n : song_.notes) {
 		double x0 = X (n.on), x1 = X (n.off);
 		if (x1 < r.x || x0 > r.x + r.w) continue;
@@ -156,7 +197,7 @@ int Ui::chordAt (double q) const
 int Ui::borderAt (double x, double y) const
 {
 	if (!hasSong () || showSettings_ || !lane ().has (x, y)) return -1;
-	const double k = ppq (main_.w - 16), px = x - main_.x - 8 + scroll_;
+	const double k = ppq (tl ().w), px = x - tl ().x + scroll_;
 	int best = -1; double d = 1e9;
 	for (size_t i = 0; i < ana_.chords.size (); ++i) {
 		const Chord& h = ana_.chords[i];
@@ -271,9 +312,10 @@ void Ui::drawEditor (Canvas& c)
 	if (si < 0) return;
 	const Chord& h = ana_.chords[(size_t)si];
 	const Rect e = editor ();
+	c.fill (e, T.panel); // verdeckt Klaviatur und Noten auch an den runden Ecken
 	c.fill (e, T.bg, 6); c.stroke (e, T.line, 6, 1);
 	c.text (h.name, e.x + 10, e.y + 6, 15, true, T.accentText);
-	const int bar = (int)(std::upper_bound (ana_.bars.begin (), ana_.bars.end (), h.on + 1e-6) - ana_.bars.begin ());
+	const int bar = Model::startBar (song_) - 1 + (int)(std::upper_bound (ana_.bars.begin (), ana_.bars.end (), h.on + 1e-6) - ana_.bars.begin ());
 	c.text (std::string (tr ("Takt ", "Bar ")) + std::to_string (bar) + "  \xC2\xB7  \xE2\x86\x90 \xE2\x86\x92", e.x + 20 + c.textWidth (h.name, 15, true), e.y + 9, 11.5, false, T.dim);
 	const char* lab[] = {tr ("Grundton", "Root"), tr ("Akkordtyp", "Chord type"), "", "", "Bass"};
 	for (int i = 0; i < 5; ++i) c.text (lab[i], e.x + 10, e.y + 5 + (i + 1) * 25 + 3, 11.5, false, T.dim);
@@ -391,11 +433,11 @@ void Ui::drawSettings (Canvas& c)
 	c.stroke (box, set_.extras ? kAccent : T.dim, 4, 1);
 	if (set_.extras) { c.line (box.x + 4, box.y + 8.5, box.x + 7, box.y + 11.5, kInk, 2); c.line (box.x + 7, box.y + 11.5, box.x + 12.5, box.y + 4.5, kInk, 2); }
 	c.text (extrasLabel, box.x + 24, e.y + 4, 12.5, false, T.text);
-	c.text (tr ("Cubase kann daf\xC3\xBCr eine SysEx-Spur anlegen", "Cubase may create a SysEx track for this"), box.x + 24 + c.textWidth (extrasLabel, 12.5, false) + 12, e.y + 5, 11.5, false, T.dim);
+	c.text (tr ("Manche DAWs legen daf\xC3\xBCr eine SysEx-Spur an", "Some DAWs create a SysEx track for this"), box.x + 24 + c.textWidth (extrasLabel, 12.5, false) + 12, e.y + 5, 11.5, false, T.dim);
 	c.text (tr ("Einstellungen", "Settings"), main_.x + 16, main_.y + 183, 12.5, true, T.text);
 	const char* lab[3] = {tr ("Als Standard speichern", "Save as default"), tr ("Speichern unter \xE2\x80\xA6", "Save as \xE2\x80\xA6"), tr ("Laden \xE2\x80\xA6", "Load \xE2\x80\xA6")};
 	for (int i = 0; i < 3; ++i) { Rect b = fileButton (i); c.fill (b, T.bg, 6); c.stroke (b, T.line, 6, 1); centered (c, lab[i], b, 12.5, true, T.text); }
-	c.text (tr ("Der Standard gilt f\xC3\xBCr neu geladene Instanzen. Im Cubase-Projekt wird alles automatisch gesichert.", "The default applies to newly loaded instances. Cubase projects store everything automatically."),
+	c.text (tr ("Der Standard gilt f\xC3\xBCr neu geladene Instanzen. Im DAW-Projekt wird alles automatisch gesichert.", "The default applies to newly loaded instances. The DAW project stores everything automatically."),
 	        main_.x + 146, main_.y + 212, 11.5, false, T.dim);
 }
 
@@ -434,7 +476,7 @@ void Ui::draw (Canvas& c)
 	};
 	if (showSettings_) drawSettings (c);
 	else if (has) {
-		drawTimeline (c, {main_.x + 8, main_.y + 4, main_.w - 16, main_.h - 8});
+		drawTimeline (c, tl ());
 		if (sel_ >= 0) drawEditor (c);
 	}
 	else big (tr ("MIDI-Clip oder MIDI-Datei hierher ziehen", "Drag a MIDI clip or MIDI file here"), tr ("oder klicken, um eine Datei auszuw\xC3\xA4hlen", "or click to choose a file"));
@@ -467,7 +509,12 @@ void Ui::draw (Canvas& c)
 	if (!set_.midiOut) c.stroke (mo, T.line, 6, 1);
 	centered (c, set_.midiOut ? tr ("MIDI-Out an", "MIDI Out on") : tr ("MIDI-Out aus", "MIDI Out off"), mo, 12, true, set_.midiOut ? kInk : T.dim);
 	c.fill (o, T.panel, 6); c.stroke (o, T.line, 6, 1);
-	centered (c, tr ("Beginn = Cursor", "Start = Cursor"), o, 12, true, has ? T.text : T.dim);
+	const int bar = has ? Model::startBar (song_) : 1;
+	const uint32_t up = has ? T.text : T.dim, down = has && bar > 1 ? T.text : T.dim;
+	const double my = o.y + o.h / 2, x0 = o.x + 11, x1 = o.x + o.w - 11;
+	c.line (x0 - 4, my, x0 + 4, my, down, 1.5);
+	c.line (x1 - 4, my, x1 + 4, my, up, 1.5); c.line (x1, my - 4, x1, my + 4, up, 1.5);
+	centered (c, tr ("Part ab Takt ", "Part at bar ") + std::to_string (bar), o, bar > 99 ? 10 : 11, true, has ? T.text : T.dim);
 	for (double g : {4., 8., 12.}) c.line (w_ - 2 - g, h_ - 2, w_ - 2, h_ - 2 - g, T.dim, 1);
 }
 
@@ -497,7 +544,13 @@ Action Ui::mouseDown (double x, double y)
 		m_.setSettings (n);
 		return Action::Changed;
 	}
-	else if (hasSong () && originRect ().has (x, y)) press_ = Press::Origin;
+	else if (hasSong () && originRect ().has (x, y)) {
+		// linke Haelfte zurueck, rechte Haelfte vor; Halten wiederholt
+		press_ = x < originRect ().x + originRect ().w / 2 ? Press::BarDown : Press::BarUp;
+		repeat_ = now () + .45;
+		stepBar ();
+		return Action::Changed;
+	}
 	else if (main_.has (x, y) && !hasSong ()) press_ = Press::Panel;
 	else if (main_.has (x, y)) {
 		const int b = borderAt (x, y);
@@ -549,14 +602,6 @@ Action Ui::mouseUp (double x, double y)
 	if (p == Press::Panel && main_.has (x, y)) return Action::OpenFile;
 	if (p == Press::Save && save_.has (x, y)) return Action::SaveFile;
 	if (p == Press::Settings && setR_.has (x, y)) { showSettings_ = !showSettings_; sel_ = -1; return Action::None; }
-	if (p == Press::Origin && originRect ().has (x, y)) {
-		if (!m_.setOriginToCursor ()) { setMessage ("Noch keine Position von der DAW erhalten", "No position received from the DAW yet"); return Action::None; }
-		sync ();
-		scroll_ = 0;
-		follow_ = true;
-		setMessage ("Beginn auf Cursorposition gesetzt", "Start set to cursor position");
-		return Action::Changed;
-	}
 	if (p == Press::Default && fileButton (0).has (x, y)) {
 		if (m_.saveSettings ()) setMessage ("Als Standard gespeichert", "Saved as default"); else setMessage ("Speichern fehlgeschlagen", "Could not save");
 		return Action::None;
@@ -576,7 +621,7 @@ bool Ui::wheel (double dx, double dy)
 {
 	if (!hasSong () || showSettings_) return false;
 	double old = scroll_;
-	double w = main_.w - 16, max = std::max (0.0, ana_.bars.back () * ppq (w) - w);
+	double w = tl ().w, max = std::max (0.0, ana_.bars.back () * ppq (w) - w);
 	scroll_ = std::clamp (scroll_ - (std::fabs (dx) > std::fabs (dy) ? dx : dy), 0.0, max);
 	userScrolled ();
 	return scroll_ != old;
@@ -592,7 +637,7 @@ bool Ui::moveFocus (int dir)
 	const Chord& c = ana_.chords[(size_t)n];
 	sel_ = c.on + 1e-4;
 	// Ausschnitt nachfuehren
-	const double w = main_.w - 16, k = ppq (w), a = c.on * k, b = c.off * k;
+	const double w = tl ().w, k = ppq (w), a = c.on * k, b = c.off * k;
 	if (a < scroll_) scroll_ = a - 20;
 	else if (b > scroll_ + w) scroll_ = std::min (a - 20, b - w + 20);
 	scroll_ = std::clamp (scroll_, 0.0, std::max (0.0, ana_.bars.back () * k - w));
@@ -602,9 +647,9 @@ bool Ui::moveFocus (int dir)
 bool Ui::magnify (double x, double y, double amount)
 {
 	if (!hasSong () || showSettings_ || !main_.has (x, y)) return false;
-	const double w = main_.w - 16, k0 = ppq (w), 
-		px = engaged_ ? std::clamp (playX (), 0.0, w) : std::clamp (x - main_.x - 8, 0.0, w); // laufender Playhead bleibt stehen
-	const double base = std::max (w / std::max (1.0, ana_.bars.back ()), 26.0);
+	const double w = tl ().w, k0 = ppq (w), 
+		px = engaged_ ? std::clamp (playX (), 0.0, w) : std::clamp (x - tl ().x, 0.0, w); // laufender Playhead bleibt stehen
+	const double base = baseZoom (w / std::max (1.0, ana_.bars.back ()));
 	const double q = (px + scroll_) / k0;
 	zoom_ = k0 / base * std::clamp (1 + amount, .5, 2.0);
 	const double k1 = ppq (w);
@@ -623,15 +668,23 @@ bool Ui::resetZoom (double x, double y)
 
 bool Ui::playVisible () const
 {
-	const double w = main_.w - 16, x = playQ () * ppq (w) - scroll_;
+	const double w = tl ().w, x = playQ () * ppq (w) - scroll_;
 	return x >= 0 && x <= w;
+}
+
+double Ui::now () const { return clock ? clock () : std::chrono::duration<double> (std::chrono::steady_clock::now ().time_since_epoch ()).count (); }
+
+void Ui::stepBar ()
+{
+	m_.setStartBar (Model::startBar (song_) + (press_ == Press::BarUp ? 1 : -1));
+	sync ();
 }
 
 // Die DAW meldet die Position nur je Audioblock. Dazwischen laeuft die Anzeige mit dem Tempo weiter
 // und gleicht sich sanft an die gemeldeten Werte an.
 void Ui::updateClock ()
 {
-	const double now = clock ? clock () : std::chrono::duration<double> (std::chrono::steady_clock::now ().time_since_epoch ()).count ();
+	const double now = this->now ();
 	const double raw = m_.hostPos, perSec = m_.hostTempo / 60.0, dt = std::clamp (now - clkT_, 0.0, .25);
 	const bool play = m_.hostPlaying;
 	if (raw != clkRaw_) clkRawT_ = now;
@@ -650,7 +703,7 @@ void Ui::userScrolled ()
 {
 	engaged_ = false;
 	follow_ = !playInSong () || playVisible ();
-	hold_ = playInSong () && playVisible () && playX () > (main_.w - 16) / 2;
+	hold_ = playInSong () && playVisible () && playX () > tl ().w / 2;
 }
 
 // true, wenn sich die Ansicht geaendert hat. Der Playhead laeuft bis zur Mitte und bleibt dort stehen,
@@ -670,7 +723,7 @@ bool Ui::trackPlayhead ()
 		drawnX_ = -1e9;
 		return was;
 	}
-	const double w = main_.w - 16, mid = w / 2, max = std::max (0.0, ana_.bars.back () * ppq (w) - w), before = scroll_;
+	const double w = tl ().w, mid = w / 2, max = std::max (0.0, ana_.bars.back () * ppq (w) - w), before = scroll_;
 	auto place = [&] (double x) { scroll_ = std::clamp (playQ () * ppq (w) - x, 0.0, max); };
 	if (jump) engaged_ = hold_ = false;
 	if (!editing ()) { // beim Bearbeiten bleibt der Ausschnitt stehen
@@ -690,6 +743,7 @@ bool Ui::trackPlayhead ()
 
 bool Ui::tick ()
 {
+	if ((press_ == Press::BarDown || press_ == Press::BarUp) && now () >= repeat_) { stepBar (); repeat_ = now () + .07; }
 	bool re = m_.version () != ver_;
 	if (trackPlayhead ()) re = true;
 	if (msgTicks_ > 0 && --msgTicks_ == 0) re = true;

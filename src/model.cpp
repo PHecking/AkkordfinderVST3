@@ -28,12 +28,17 @@ void Model::publishLocked ()
 	schedule.publish (s);
 }
 
+namespace { double firstBarLen (const Song& s) { return s.sigs.empty () ? 4.0 : 4.0 * s.sigs[0].num / s.sigs[0].den; } }
+
 bool Model::load (const uint8_t* data, size_t n, const std::string& name)
 {
 	Song s;
 	if (!parseMidi (data, n, s)) return false;
 	s.name = name;
 	Lock l (m_);
+	// Enthaelt die Datei Leertakte vor der ersten Note, stimmt ihre Position schon. Sonst bleibt der
+	// eingestellte Takt nur stehen, wenn derselbe Part noch einmal geladen wird.
+	if (!song_.notes.empty () && s.name == song_.name && s.notes.front ().on < firstBarLen (s) - 1e-6) s.origin = song_.origin;
 	cleared_ = Song {};
 	history_.clear ();
 	song_ = std::move (s);
@@ -63,14 +68,14 @@ std::string Model::exportName () const
 	return n + ".mid";
 }
 
-bool Model::setOriginToCursor ()
+int Model::startBar (const Song& s) { return (int)std::floor (s.origin / firstBarLen (s) + 1e-6) + 1; }
+
+void Model::setStartBar (int bar)
 {
-	if (!hostValid) return false;
 	Lock l (m_);
-	song_.origin = hostPos;
+	song_.origin = (std::clamp (bar, 1, 9999) - 1) * firstBarLen (song_);
 	publishLocked ();
 	++version_;
-	return true;
 }
 
 void Model::setEdits (std::vector<Edit> e, bool remember)

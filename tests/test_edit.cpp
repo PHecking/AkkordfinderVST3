@@ -18,7 +18,7 @@ int main ()
 	auto shot = [&] (const char* f) { CC c; u.draw (c); cairo_surface_write_to_png (c.s, f); };
 	// Schaltflaeche anhand der Beschriftung druecken; Zeile ueber y-Bereich (Grundton/Bass gleich beschriftet)
 	auto press = [&] (const std::string& l, double y0 = 82, double y1 = 245) { Pos c; u.draw (c); for (auto& p : c.t) if (p.first == l && p.second.second > y0 && p.second.second < y1 && (p.second.second > 110 || p.second.first > 300)) { click (p.second.first, p.second.second); return; } printf ("Knopf fehlt: %s\n", l.c_str ()); ++bad; };
-	const double k = 26, X0 = 24, Y = 265; auto X = [&] (double q) { return X0 + q * k; };
+	const double k = 746 / 32., X0 = 70, Y = 265; auto X = [&] (double q) { return X0 + q * k; };
 	{ CC c; u.draw (c); }
 	const char* start = "C@0-4 Am@4-8 F@8-12 G@12-16"; ck ("Start", names (), start);
 	click (X (6), Y); shot ("/tmp/e1.png");

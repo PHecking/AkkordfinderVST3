@@ -26,7 +26,9 @@ public:
 	Bytes midi () const;
 	std::string exportName () const;
 
-	bool setOriginToCursor ();    // Beginn des Stuecks = aktuelle DAW-Position
+	// Projekttakt, in dem das Stueck beginnt (ab 1). Taktlaenge nach der ersten Taktart.
+	void setStartBar (int bar);
+	static int startBar (const Song& s);
 
 	// Bearbeitete Akkorde ersetzen. remember: vorigen Stand fuer undoEdit() merken
 	void setEdits (std::vector<Edit> e, bool remember);

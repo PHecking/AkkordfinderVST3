@@ -44,7 +44,7 @@ Das Plugin erscheint in der DAW als Instrument.
 
 ## Bedienung
 
-- **Position:** Beginnt der Part nicht am Projektanfang, den Projektcursor auf den Part-Anfang setzen (in Cubase Part auswählen und Taste L) und „Beginn = Cursor“ anklicken. Playhead und MIDI-Ausgang richten sich danach.
+- **Position:** Das Plugin erfährt von der DAW nicht, wo ein hineingezogener Part im Projekt liegt. Beginnt er nicht in Takt 1, wird der Projekttakt bei „Part ab Takt“ eingestellt. Playhead, MIDI-Ausgang und Taktzahlen richten sich danach.
 - **MIDI-Ausgang:** In Cubase auf der Ziel-Instrumentenspur den Ausgang von Akkordfinder als MIDI-Eingang wählen und den Monitor einschalten.
 - **Editor:** Klick auf einen Akkord. Die Pfeiltasten wechseln zum vorigen oder nächsten Akkord.
 

@@ -68,12 +68,16 @@ private:
 	// --- Akkorde bearbeiten ---
 	enum class Ed { Root, Type, Bass, Split, Join, Remove, Auto, Undo, Done };
 	struct EdBtn { Ed what; int val; Rect r; std::string label; bool on, enabled; };
-	Rect lane () const { return {main_.x + 8, main_.y + main_.h - 50, main_.w - 16, 40}; }
+	static constexpr double kKeys = 46;        // Klaviatur links neben der Notenansicht
+	Rect tl () const { return {main_.x + 8 + kKeys, main_.y + 4, main_.w - 16 - kKeys, main_.h - 8}; }
+	Rect lane () const { return {tl ().x, main_.y + main_.h - 50, tl ().w, 40}; }
 	Rect editor () const { return {main_.x + 8, main_.y + main_.h - 56 - 158, main_.w - 16, 158}; }
 	std::vector<EdBtn> editorButtons () const;
 	void drawEditor (Canvas& c);
 	Action editorClick (double x, double y);
-	double qAt (double x) const { return (x - main_.x - 8 + scroll_) / ppq (main_.w - 16); }
+	// Grundzoom: passt das Stueck fast hinein, wird es ganz gezeigt, sonst 26 Punkte je Viertel
+	static double baseZoom (double fit) { return fit >= 22 ? fit : 26; }
+	double qAt (double x) const { return (x - tl ().x + scroll_) / ppq (tl ().w); }
 	int chordAt (double q) const;
 	int selected () const { return sel_ < 0 ? -1 : chordAt (sel_); }
 	int borderAt (double x, double y) const;   // Index in borders_-Reihenfolge: 2*i linker, 2*i+1 rechter Rand
@@ -90,7 +94,11 @@ private:
 	double playQ () const { return pos_ - song_.origin; }  // Playhead relativ zum Stueck
 	bool playInSong () const { return m_.hostValid && !ana_.bars.empty () && playQ () >= 0 && playQ () < ana_.bars.back (); }
 	bool playVisible () const;
-	double playX () const { return playQ () * ppq (main_.w - 16) - scroll_; }
+	double playX () const { return playQ () * ppq (tl ().w) - scroll_; }
+	void drawKeys (Canvas& c, double top, double nh, int lo, int hi, bool sounding);
+	void stepBar ();
+	double repeat_ = 0;                        // naechste Wiederholung bei gehaltener Taste
+	double now () const;
 	void updateClock ();
 	void userScrolled ();
 	bool trackPlayhead ();
@@ -110,7 +118,7 @@ private:
 	double pos_ = 0, clkT_ = 0, clkRaw_ = 0, clkRawT_ = 0; bool clkPlay_ = false; // geglaettete Projektposition
 	bool hover_ = false;
 	const char* msg_[2] = {"", ""}; int msgTicks_ = 0;
-	enum class Press { None, Drag, Panel, Open, Save, Clear, Settings, Origin, Default, SaveSet, LoadSet, Lane, Border } press_ = Press::None;
+	enum class Press { None, Drag, Panel, Open, Save, Clear, Settings, BarDown, BarUp, Default, SaveSet, LoadSet, Lane, Border } press_ = Press::None;
 	double px_ = 0, py_ = 0;
 };
 
