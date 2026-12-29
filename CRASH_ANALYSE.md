@@ -159,5 +159,28 @@ wine ./test_teardown.exe <1..8> "$PWD/Akkordfinder.vst3/Contents/x86_64-win/Akko
    noch einen Atomic-Zaehler, der Audio-Thread raeumt sich selbst (see `src/chordout.h`).
 5. Windows-Build erzeugt PDB (`-gcodeview`, `build/win/Akkordfinder.pdb`); Crash-Offset aus dem
    Ereignisprotokoll laesst sich damit hier symbolisieren. Anleitung fuer Nutzer: `windows-crashprotokoll.md`.
-5. Wine-Hinweis unveraendert: vor host_win-Lauf `Standard.akkordfinder` loeschen.
+6. Wine-Hinweis unveraendert: vor host_win-Lauf `Standard.akkordfinder` loeschen.
+
+## Nutzer-Round mit Race-Fix-Build (bb089ad) – Ergebnis
+- Plugin-Scan/Load: OHNE Verzoegerung, kein Fehlerfenster mehr (Vorfehler behoben?).
+- Akkordfinder-Projekt laden, Fenster auf/zu: ok. Neues Projekt in Tab 2: ok. Zurueck zu Tab 1: ok.
+- ABER: beim SCHLIESSEN des Akkordfinder-Fensters crashte Reaper erneut (2 Crashes).
+- Dumps liegen im Repo unter `crashdata/` (in .gitignore ergaenzt, nicht committen!):
+  `reaper.exe.20236.dmp`, `reaper.exe.9748.dmp`.
+
+## Dump-Analyse (Anfang, Session-Abbruch – hier weitermachen)
+- Python-Paket `minidump` ist in `build/zigenv` bereits verfuegbar
+  (`build/zigenv/bin/python`). Analyse-Skript war in /tmp/mdump.py (-fluechtig, neu schreiben).
+- Aus `reaper.exe.20236.dmp`, ExceptionStream:
+  `EXCEPTION_ACCESS_VIOLATION`, Thread 0x1a9c, ExceptionAddress `0x7ff8fc865bee`,
+  Write=0 (READ) auf Adresse `276367408` = `0x107AD050`.
+- OFFENE naechste Schritte (in neuer Session):
+  1. ExceptionAddress + Thread-Context (RIP/RSP) via minidump-Paket den Modulen zuordnen
+     (md.modules.modules: start_addr/end_addr/name). Pruefen, ob IP in `Akkordfinder.vst3` liegt.
+  2. Falls ja: Offset = IP - Modul-Basis; mit `build/win/Akkordfinder.pdb` symbolisieren
+     (CodeView 7.00; z.B. eigenes Parsing der Publics-/Symbol-Streams, oder llvm-pdbutil falls verfuegbar).
+  3. Stack-Speicher ab RSP scannen, alle 8-Zeiler, die in Modultext zeigen, als Rueckadresstraeger sammeln.
+  4. Beide Dumps vergleichen (gleiche Stelle?). Die gelesen-addresse `0x107AD050` sieht nach
+     Heap-Zeiger-ins-Nichts aus (dangling?) – Kontext aus Register-/Stacknaehe lesen.
+  5. Ergebnis hier eintragen und Fix gezielt ableiten (kein Raten mehr).
 
