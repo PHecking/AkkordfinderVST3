@@ -50,6 +50,10 @@ Das Plugin erscheint in der DAW als Instrument.
 
   ![Akkord-Editor](bilder/editor.png)
 
+- **Einstellungen:** Farbhintergrund, Sprache, Notennamen und Inhalt der MIDI-Datei. „Als Standard speichern“ gilt für neu geladene Instanzen, im DAW-Projekt wird alles automatisch gesichert.
+
+  ![Einstellungen](bilder/einstellungen.png)
+
 - **Zoom:** Pinch-Geste, unter Windows auch Strg und Mausrad.
 - **SysEx-Spur in Cubase:** Akkordnamen, Tempo und Taktart werden nur auf Wunsch in die MIDI-Datei geschrieben, weil Cubase dafür eine eigene Spur anlegt.
 - Schlagzeug auf Kanal 10 wird ignoriert.
