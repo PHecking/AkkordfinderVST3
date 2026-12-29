@@ -42,7 +42,8 @@ bool parseMidi (const uint8_t* data, size_t size, Song& out);
 struct OutNote { double on, off; int pitch, vel; };
 struct OutText { double pos; std::string text; };
 // extras = false: nur Spurname und Noten. Uebrige Meta-Events (Text, Tempo, Taktart) legt Cubase
-// beim Import sonst unter Umstaenden auf einer eigenen SysEx-Spur ab.
+// beim Import sonst auf einer eigenen SysEx-Spur ab.
+// extras = true schreibt deshalb Format 0, sonst Format 1; mit Format 1 entsteht in Cubase keine SysEx-Spur.
 Bytes writeMidi (const Song& src, const std::vector<OutNote>& notes,
                  const std::vector<OutText>& texts, const std::string& trackName, bool extras);
 

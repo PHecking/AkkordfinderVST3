@@ -67,7 +67,7 @@ int main ()
 	{ Song s; add (s,0,4,{47,59,62,65,69}); add (s,4,4,{40,56,59,62,64}); add (s,8,4,{45,57,60,64}); add (s,12,4,{46,58,62,65,69}); eq ("Deutsch H/B", run (s,1), "Hm7b5@0 E7@4 Am@8 Bmaj7@12"); }
 	{ Song s; s.tempos={{0,97}}; add (s,0,4,{48,60,64,67}); add (s,4,4,{41,60,65,69}); s.normalize (); Settings st; std::string got;
 	  for (int ex=0;ex<2;++ex) { st.extras=ex; Bytes b=chordsToMidi (s, analyze (s,st), st); std::string m; for (size_t i=22;i+1<b.size();++i) if (b[i]==0xff) { char h[8]; snprintf (h,8,"%02x ",b[i+1]); m+=h; } Song q; got += std::to_string (b[9]) + ": " + m + (parseMidi (b.data(),b.size(),q) && q.notes.size()==8 ? "| " : "FEHLT "); }
-	  eq ("Meta-Events ohne/mit", got, "1: 03 2f | 1: 03 58 51 01 01 2f | "); }
+	  eq ("Meta-Events ohne/mit", got, "1: 03 2f | 0: 03 58 51 01 01 2f | "); }
 	{ Song s; add (s,0,4,{49,61,65,68}); add (s,4,4,{51,58,63,67}); add (s,8,4,{54,58,61,66}); add (s,12,4,{48,56,60,63}); add (s,16,4,{46,58,62,65}); s.normalize (); std::string g;
 	  for (int n=1;n<3;++n) { Settings st; st.names=n; for (auto& c : analyze (s,st).chords) g += c.name + " "; g += "| "; } eq ("es / is", g, "Des Es Ges As/C B | Cis Dis Fis Gis/C Ais | ");
 	  std::string e; for (int i=0;i<12;++i) e += noteName (i,0,1,false) + noteName (i,0,2,false) + " "; eq ("englisch", e, "CC DbC# DD EbD# EE FF GbF# GG AbG# AA BbA# BB "); eq ("englisch nach Tonart", chordName (11,3,"",4,0,false) + " " + chordName (10,2,"",10,0,false) + " " + chordName (8,11,"m",3,0,false), "B/D# Bb/D Abm/Cb");

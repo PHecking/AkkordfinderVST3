@@ -57,7 +57,7 @@ The plugin appears in the DAW as an instrument. The interface starts in German; 
   ![Settings](bilder/settings-en.png)
 
 - **Zoom:** Pinch gesture, on Windows also Ctrl and mouse wheel.
-- **SysEx track in Cubase:** Chord names, tempo and time signature are written to the MIDI file only on request, because Cubase creates a separate track for them.
+- **SysEx track in Cubase:** Chord names, tempo and time signature are written to the MIDI file only on request, because Cubase creates a separate track for them. This requires “Auto Dissolve Format 0” to be enabled in Cubase under Preferences → MIDI → MIDI File.
 - Drums on channel 10 are ignored.
 
 ## Building
@@ -147,7 +147,7 @@ Das Plugin erscheint in der DAW als Instrument.
   ![Einstellungen](bilder/einstellungen.png)
 
 - **Zoom:** Pinch-Geste, unter Windows auch Strg und Mausrad.
-- **SysEx-Spur in Cubase:** Akkordnamen, Tempo und Taktart werden nur auf Wunsch in die MIDI-Datei geschrieben, weil Cubase dafür eine eigene Spur anlegt.
+- **SysEx-Spur in Cubase:** Akkordnamen, Tempo und Taktart werden nur auf Wunsch in die MIDI-Datei geschrieben, weil Cubase dafür eine eigene Spur anlegt. Voraussetzung ist, dass in Cubase unter Programmeinstellungen → MIDI → MIDI-Datei die Option „Format 0 automatisch auflösen“ („Auto Dissolve Format 0“) eingeschaltet ist.
 - Schlagzeug auf Kanal 10 wird ignoriert.
 
 ### Bauen

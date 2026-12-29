@@ -10,7 +10,7 @@
 #include <cstring>
 #include <memory>
 
-#define AKF_VERSION "2.3.1"
+#define AKF_VERSION "2.3.2"
 
 using namespace Steinberg;
 using namespace Steinberg::Vst;

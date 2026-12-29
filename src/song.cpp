@@ -209,8 +209,10 @@ Bytes writeMidi (const Song& src, const std::vector<OutNote>& notes,
 	putVar (trk, 0);
 	trk.insert (trk.end (), {0xff, 0x2f, 0});
 	Bytes out {'M', 'T', 'h', 'd'};
-	putBe (out, 6, 4); putBe (out, 1, 2); putBe (out, 1, 2); // Format 1: kein automatisches Aufloesen nach Kanaelen
-	 putBe (out, ppq, 2);
+	// Format 1: Cubase loest die Datei nicht auf, es bleibt bei einer Spur.
+	// Format 0: Cubase trennt beim Import die Zusatzdaten ab und legt dafuer die SysEx-Spur an.
+	putBe (out, 6, 4); putBe (out, extras ? 0 : 1, 2); putBe (out, 1, 2);
+	putBe (out, ppq, 2);
 	out.insert (out.end (), {'M', 'T', 'r', 'k'});
 	putBe (out, (uint32_t)trk.size (), 4);
 	out.insert (out.end (), trk.begin (), trk.end ());
