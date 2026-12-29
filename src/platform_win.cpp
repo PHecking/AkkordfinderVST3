@@ -13,6 +13,7 @@
 #include <shlobj.h>
 #include <commdlg.h>
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstring>
 #include <map>
@@ -135,18 +136,36 @@ struct GdiCanvas final : Canvas {
 };
 
 // --- Fensterzustand ----------------------------------------------------------
+HINSTANCE module ();
+std::wstring className ();
+std::atomic<int> openViews {0}; // Fensterklasse nur, solange Ansichten offen sind: die DLL darf danach entladen werden
+constexpr UINT kMsgShutdown = WM_APP + 4; // Fenster wird von einem fremden Thread entlassen: der Fenster-Thread macht zu
+
 struct ViewState : std::enable_shared_from_this<ViewState> {
 	std::shared_ptr<Model> model;
 	std::function<void ()> changed;
 	Ui ui;
-	HWND hwnd = nullptr;      // nullptr, sobald der Host die Ansicht entfernt hat
+	std::atomic<HWND> hwnd {nullptr}; // nullptr, sobald das Fenster zerstört ist
 	std::unique_ptr<Gdi> gdi;
+	DWORD thread = 0;                 // Thread, der das Fenster erzeugt hat (Eigentuemer von OLE/Fenster)
+	bool ole = false;                 // OleInitialize läuft auf diesem Thread
+	std::shared_ptr<ViewState> self_; // haelt ViewState, bis ein geposteter Shutdown abgearbeitet ist
 	std::function<void (int, int)> requestSize;
 	bool resizing = false, tracking = false, dragging = false;
 	POINT start {}; int w0 = 0, h0 = 0;
 	LONG keyTime = 0; bool keySeen = false;
 	ViewState (std::shared_ptr<Model> m, std::function<void ()> c) : model (std::move (m)), changed (std::move (c)), ui (*model) {}
 	void redraw () { if (hwnd) InvalidateRect (hwnd, nullptr, FALSE); }
+	// Raeumt OLE/GDI+ und den Klassen-Zaehler ab; laeuft immer im Kontext des Fenster-Threads (WM_NCDESTROY oder Fehlerpfad).
+	void releaseResources ()
+	{
+		gdi.reset ();
+		if (ole) {
+			if (GetCurrentThreadId () == thread) OleUninitialize (); // ueber Threads ist das undefiniertes Verhalten
+			ole = false;
+		}
+		if (--openViews == 0) UnregisterClassW (className ().c_str (), module ());
+	}
 };
 using State = std::shared_ptr<ViewState>;
 
@@ -480,6 +499,19 @@ LRESULT CALLBACK wndProc (HWND h, UINT msg, WPARAM wp, LPARAM lp)
 	const double s = ui.scale (), x = GET_X_LPARAM (lp) / s, y = GET_Y_LPARAM (lp) / s;
 	switch (msg) {
 		case WM_ERASEBKGND: return 1;
+		case kMsgShutdown: // fremder Thread hat detach() aufgerufen: hier macht der Fenster-Thread das Fenster zu
+			if (IsWindow (h)) DestroyWindow (h);
+			st->self_.reset ();
+			return 0;
+		case WM_NCDESTROY: { // aufwendigste Raeumarbeit gehoert auf den Fenster-Thread
+			SetWindowLongPtrW (h, GWLP_USERDATA, 0);
+			RevokeDragDrop (h);
+			st->hwnd = nullptr;
+			st->self_.reset ();
+			LRESULT r = DefWindowProcW (h, msg, wp, lp); // Fenster erst fertig zerstoeren, sonst scheitert UnregisterClass
+			st->releaseResources (); // haelt sich ueber das shared-Handle 'st' bis hierher lebendig
+			return r;
+		}
 		case WM_PAINT: paint (*st, h); return 0;
 		case WM_TIMER:
 			if (ui.tick ()) st->redraw ();
@@ -542,7 +574,6 @@ HINSTANCE module ()
 	return m;
 }
 std::wstring className () { wchar_t b[64]; swprintf (b, 64, L"AkkordfinderView_%p", (void*)module ()); return b; }
-int openViews = 0; // Fensterklasse nur, solange Ansichten offen sind: die DLL darf danach entladen werden
 
 class WinPlugView : public Steinberg::CPluginView, public Steinberg::IPlugViewContentScaleSupport {
 public:
@@ -588,7 +619,8 @@ public:
 	Steinberg::tresult PLUGIN_API attached (void* parent, Steinberg::FIDString type) SMTG_OVERRIDE
 	{
 		if (!parent || isPlatformTypeSupported (type) != Steinberg::kResultTrue || st_->hwnd) return Steinberg::kResultFalse;
-		ole_ = SUCCEEDED (OleInitialize (nullptr));
+		st_->ole = SUCCEEDED (OleInitialize (nullptr));
+		st_->thread = GetCurrentThreadId ();
 		if (openViews++ == 0) {
 			WNDCLASSW wc {};
 			std::wstring n = className ();
@@ -598,7 +630,7 @@ public:
 		st_->gdi = std::make_unique<Gdi> ();
 		HWND h = CreateWindowExW (0, className ().c_str (), L"Akkordfinder", WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS, 0, 0, rect.getWidth (), rect.getHeight (),
 		                          static_cast<HWND> (parent), nullptr, module (), nullptr);
-		if (!h) { st_->gdi.reset (); closed (); return Steinberg::kResultFalse; }
+		if (!h) { st_->releaseResources (); return Steinberg::kResultFalse; } // noch kein Fenster: hier direkt aufraeumen
 		st_->hwnd = h;
 		SetWindowLongPtrW (h, GWLP_USERDATA, reinterpret_cast<LONG_PTR> (st_.get ()));
 		auto* t = new DropTarget (st_);
@@ -640,27 +672,21 @@ private:
 		st_->ui.setSize (w, h);
 		if (st_->hwnd) { SetWindowPos (st_->hwnd, nullptr, 0, 0, w, h, SWP_NOZORDER | SWP_NOACTIVATE); st_->redraw (); }
 	}
-	void closed ()
-	{
-		if (--openViews == 0) UnregisterClassW (className ().c_str (), module ());
-		if (ole_) OleUninitialize ();
-		ole_ = false;
-	}
 	void detach ()
 	{
 		HWND h = st_->hwnd;
 		if (!h) return;
-		st_->hwnd = nullptr;
-		KillTimer (h, 1);
-		RevokeDragDrop (h);
-		SetWindowLongPtrW (h, GWLP_USERDATA, 0);
-		DestroyWindow (h);
-		st_->gdi.reset ();
-		closed ();
+		// DestroyWindow/OleUninitialize ueber fremde Threads schlagen still fehl bzw. sind undefiniert.
+		// Reaper entlaesst FX beim Projektwechsel verzoegert und moeglichweise auf einem fremden Thread.
+		if (IsWindow (h) && GetWindowThreadProcessId (h, nullptr) != GetCurrentThreadId ()) {
+			st_->self_ = st_; // ViewState ueberlebt WinPlugView, bis der Fenster-Thread den Shutdown verarbeitet
+			PostMessageW (h, kMsgShutdown, 0, 0);
+			return;
+		}
+		if (IsWindow (h)) DestroyWindow (h); // derselbe Thread: WM_NCDESTROY raeumt synchron auf
 	}
 	State st_;
 	double factor_ = 1;
-	bool ole_ = false;
 };
 
 } // namespace
