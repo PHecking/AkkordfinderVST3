@@ -19,6 +19,14 @@ const Theme kThemes[] = {
 constexpr int kNumThemes = sizeof (kThemes) / sizeof (kThemes[0]);
 constexpr uint32_t kAccent = 0xf2b13cff, kInk = 0x1b1609ff;
 
+// Farbe zwischen a (t = 0) und b (t = 1)
+uint32_t mix (uint32_t a, uint32_t b, double t)
+{
+	uint32_t o = 0;
+	for (int s = 0; s < 32; s += 8) { const double x = (a >> s) & 255, y = (b >> s) & 255; o |= uint32_t (x + (y - x) * t + .5) << s; }
+	return o;
+}
+
 void centered (Canvas& c, const std::string& s, Rect r, double size, bool bold, uint32_t col)
 {
 	c.text (s, r.x + (r.w - c.textWidth (s, size, bold)) / 2, r.y + (r.h - size * 1.2) / 2, size, bold, col);
@@ -80,7 +88,11 @@ double Ui::ppq (double width) const
 // Klaviatur wie im Key-Editor: jede Halbtonzeile der Notenansicht trifft ihre Taste
 void Ui::drawKeys (Canvas& c, double top, double nh, int lo, int hi, bool sounding)
 {
-	const uint32_t white = 0xe8eaeeff, black = 0x1f2228ff, gap = 0x9298a4ff;
+	// Tastenfarben aus dem Farbhintergrund: gedaempft, damit die Klaviatur nicht heraussticht
+	const Theme& T = kThemes[set_.theme];
+	const bool dark = (T.panel >> 24) < 128;
+	const uint32_t white = dark ? mix (T.panel, T.dim, .45) : mix (T.panel, T.line, .3);
+	const uint32_t black = dark ? T.bg : mix (T.dim, T.line, .25), gap = dark ? mix (T.panel, T.dim, .15) : T.line;
 	const Rect K {main_.x + 8, top, kKeys - 4, nh * (hi - lo + 1)};
 	const double bw = K.w * .6;
 	auto y = [&] (int p) { return top + (hi - p) * nh; };
@@ -99,10 +111,10 @@ void Ui::drawKeys (Canvas& c, double top, double nh, int lo, int hi, bool soundi
 		else if (pc == 4 || pc == 11) c.line (K.x, y (p), K.x + K.w, y (p), gap, .75);
 	}
 	for (int p = lo; p <= hi; ++p) if (blackKey (p)) c.fill ({K.x, y (p) + nh * .06, bw, nh * .88}, p >= 0 && p < 128 && on[p] ? kAccent : black, std::min (1.5, nh / 4));
-	if (nh * 12 >= 16) for (int p = lo; p <= hi; ++p) if (p % 12 == 0) {
+	if (nh * 12 >= 16) for (int p = lo; p <= hi; ++p) if (p % 12 == 0 && p > lo && p < hi) { // am Rand waere die Schrift angeschnitten
 		const std::string s = "C" + std::to_string (p / 12 - 2); // MIDI-Note 60 = C3
 		const double sz = std::clamp (nh * 1.4, 7.5, 10.0);
-		c.text (s, K.x + K.w - 3 - c.textWidth (s, sz, true), y (p) + nh * .25 - sz * .6 + nh / 2 - nh * .25, sz, true, black);
+		c.text (s, K.x + K.w - 3 - c.textWidth (s, sz, true), y (p) + nh * .25 - sz * .6 + nh / 2 - nh * .25, sz, true, p >= 0 && p < 128 && on[p] ? kInk : T.text);
 	}
 	c.popClip ();
 }
