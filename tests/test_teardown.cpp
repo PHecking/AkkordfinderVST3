@@ -6,6 +6,11 @@
 //  4  removed()+release() geschehen auf einem fremden Thread
 //  5  Elternfenster zerstoert, Nachrichten gepumpt, dann entlassen
 //  6  wie 2, aber mit aktiver Wiedergabe (process laeuft bis kurz vor teardown)
+//  7  Reaper-artig: Audio-Thread laeuft weiter, Hauptthread entlaesst Ansicht + Komponente
+//  8  attached auf Worker-Thread, der ohne Pumpen endet; removed()+release() danach auf dem Hauptthread
+// Hinweis FIX #2: DLL ist bewusst gepinnt (Klasse nie deregistriert + GetModuleHandleExW-Pin).
+// "DLL entladen=0" ist damit in ALLEN Szenarien der erwartete Stand - FreeLibrary-Schlagen ist kein Bug.
+// Erwartet wird vielmehr: nie ein Crash, nie ein Haenger, egal welche Reihenfolge/Threadlage die DAW waehlt.
 #define NOMINMAX
 #include "public.sdk/source/common/memorystream.h"
 #include "pluginterfaces/base/ipluginbase.h"
@@ -96,6 +101,16 @@ int main (int argc, char** argv)
 			Sleep (30); run = false; audio.join ();
 			break;
 		}
+		case 8: { // Scan-Arbeiter-Muster: attach auf Worker-Thread, der danach ohne Pumpen endet; Entlassen auf dem Hauptthread
+			v->removed (); v->release (); // erste (Hauptthread-)Ansicht sauber zurueckgeben
+			v = ec->createView ("editor"); v->setFrame (&fr);
+			{ std::thread th ([&] { printf ("attached(Worker ohne Pumpen)=%d\n", v->attached (top, "HWND") == kResultTrue); });
+			  pump (200); // Hauptthread pumpt weiter: WM_PARENTNOTIFY vom neuen Kindfenster geht an IHN (waere er beschaeftigt, haelte Windows das fuer normal so zurueck)
+			  th.join (); }
+			Sleep (50); // Worker ist tot, hat nie eine einzige Nachricht gepumpt; das Fenster haengt jetzt an seinem toten Thread
+			printf ("removed(Hauptthread)=%d\n", v->removed ()); v->release (); v = nullptr;
+			break;
+		}
 		case 6:
 			if (ap) for (int i = 0; i < 5; ++i) {
 				static float l2[512], r2[512];
@@ -116,7 +131,8 @@ int main (int argc, char** argv)
 	pump (50);
 	fac->release ();
 	((bool (*) ())GetProcAddress (dll, "ExitDll")) ();
-	printf ("DLL entladen=%d\n", FreeLibrary (dll));
+	FreeLibrary (dll); // FIX #2: der Pin senkt den Ladezaehler nur um eins; echtes Entladen ware erst bei 0
+	printf ("DLL entladen=%d (0=gepinnt und gewollt, 1=ware ein Bug)\n", GetModuleHandleA ("Akkordfinder.vst3") ? 0 : 1);
 	printf ("Szenario %d: durchgelaufen\n", sc);
 	return 0;
 }

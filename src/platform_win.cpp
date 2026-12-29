@@ -17,6 +17,7 @@
 #include <cmath>
 #include <cstring>
 #include <map>
+#include <mutex>
 #include <unordered_map>
 namespace Gdiplus { using std::max; using std::min; }
 #include <gdiplus.h>
@@ -138,8 +139,9 @@ struct GdiCanvas final : Canvas {
 // --- Fensterzustand ----------------------------------------------------------
 HINSTANCE module ();
 std::wstring className ();
-std::atomic<int> openViews {0}; // Fensterklasse nur, solange Ansichten offen sind: die DLL darf danach entladen werden
-constexpr UINT kMsgShutdown = WM_APP + 4; // Fenster wird von einem fremden Thread entlassen: der Fenster-Thread macht zu
+// FIX #2: kein openViews-Zaehler, kein kMsgShutdown mehr. Das Fenster gehoert der DAW und ueberlebt
+// bewusst das View-Release ("Zombie"). Aufraeumender Punkt ist ausschliesslich WM_NCDESTROY auf dem
+// Fenster-Thread; die Fensterklasse wird nie deregistriert und die DLL ist pinned (siehe attached/registerClass).
 
 struct ViewState : std::enable_shared_from_this<ViewState> {
 	std::shared_ptr<Model> model;
@@ -149,14 +151,17 @@ struct ViewState : std::enable_shared_from_this<ViewState> {
 	std::unique_ptr<Gdi> gdi;
 	DWORD thread = 0;                 // Thread, der das Fenster erzeugt hat (Eigentuemer von OLE/Fenster)
 	bool ole = false;                 // OleInitialize läuft auf diesem Thread
-	std::shared_ptr<ViewState> self_; // haelt ViewState, bis ein geposteter Shutdown abgearbeitet ist
+	std::shared_ptr<ViewState> self_; // Self-Zyklus: haelt ViewState, solange das Fenster lebt (USERDATA zeigt nie auf freien ViewState)
+	std::atomic<bool> attachedFlag {false}; // View gegenueber der DAW noch lebendig: false ab removed()/Dto, bevor der Host uns freigibt
+	std::atomic<bool> cleaned {false};     // WM_NCDESTROY darf nur einmal raeumen (Idempotenz-Schutz)
 	std::function<void (int, int)> requestSize;
 	bool resizing = false, tracking = false, dragging = false;
 	POINT start {}; int w0 = 0, h0 = 0;
 	LONG keyTime = 0; bool keySeen = false;
 	ViewState (std::shared_ptr<Model> m, std::function<void ()> c) : model (std::move (m)), changed (std::move (c)), ui (*model) {}
 	void redraw () { if (hwnd) InvalidateRect (hwnd, nullptr, FALSE); }
-	// Raeumt OLE/GDI+ und den Klassen-Zaehler ab; laeuft immer im Kontext des Fenster-Threads (WM_NCDESTROY oder Fehlerpfad).
+	// Raeumt GDI+/OLE ab; laeuft im Kontext des Fenster-Threads (WM_NCDESTROY) oder im Fehlerpfad von attached().
+	// Ein bewusst in Kauf genommenes OleUninitialize-Leak (fremder Thread) ist kein Crash, ein Fremd-Call waere eines.
 	void releaseResources ()
 	{
 		gdi.reset ();
@@ -164,7 +169,8 @@ struct ViewState : std::enable_shared_from_this<ViewState> {
 			if (GetCurrentThreadId () == thread) OleUninitialize (); // ueber Threads ist das undefiniertes Verhalten
 			ole = false;
 		}
-		if (--openViews == 0) UnregisterClassW (className ().c_str (), module ());
+		// Kein UnregisterClassW: die registrierte Klasse pinnt die DLL, solange das Programm laeuft. Damit
+		// kann kein Fenster mehr in entladenen Code zeigen, egal welche Reihenfolge die DAW wählt.
 	}
 };
 using State = std::shared_ptr<ViewState>;
@@ -381,7 +387,7 @@ struct DropTarget final : Com<IDropTarget> {
 	explicit DropTarget (const State& s) : ws (s) {}
 	static DWORD pick (const State& s, DWORD allowed) // nie MOVE: das wuerde den Part im Projekt loeschen
 	{
-		if (!s || s->dragging) return DROPEFFECT_NONE;
+		if (!s || s->dragging || !s->attachedFlag) return DROPEFFECT_NONE; // abgekoppeltes Zombie-Fenster nimmt nichts mehr an
 		return allowed & DROPEFFECT_COPY ? DROPEFFECT_COPY : allowed & DROPEFFECT_LINK ? DROPEFFECT_LINK : DROPEFFECT_NONE;
 	}
 	STDMETHODIMP DragEnter (IDataObject*, DWORD, POINTL, DWORD* fx) override
@@ -426,6 +432,9 @@ bool arrowKey (ViewState& st, int dir) // dieselbe Taste kann ueber den Host und
 
 void perform (const State& st, Action a)
 {
+	// Nach removed()/View-Release sind plugFrame, requestSize und changed (Listener der DAW) nicht mehr
+	// gueltig; das Zombie-Fenster darf dann keine Host-Rueckrufe und keine Dialoge mehr ausloesen.
+	if (!st->attachedFlag) { st->redraw (); return; }
 	st->redraw ();
 	updateFocus (*st, true);
 	switch (a) {
@@ -499,28 +508,26 @@ LRESULT CALLBACK wndProc (HWND h, UINT msg, WPARAM wp, LPARAM lp)
 	const double s = ui.scale (), x = GET_X_LPARAM (lp) / s, y = GET_Y_LPARAM (lp) / s;
 	switch (msg) {
 		case WM_ERASEBKGND: return 1;
-		case kMsgShutdown: // fremder Thread hat detach() aufgerufen: hier macht der Fenster-Thread das Fenster zu
-			if (IsWindow (h)) DestroyWindow (h);
-			st->self_.reset ();
-			return 0;
-		case WM_NCDESTROY: { // aufwendigste Raeumarbeit gehoert auf den Fenster-Thread
-			SetWindowLongPtrW (h, GWLP_USERDATA, 0);
+		case WM_NCDESTROY: { // einziger Raeumpunkt: laeuft garantiert auf dem Fenster-Thread, wenn es laeuft
+			if (st->cleaned.exchange (true)) return DefWindowProcW (h, msg, wp, lp); // idempotent
+			SetWindowLongPtrW (h, GWLP_USERDATA, 0); // keine Folgenachrichten mehr an einen ViewState
 			RevokeDragDrop (h);
+			st->attachedFlag = false;
 			st->hwnd = nullptr;
-			st->self_.reset ();
-			LRESULT r = DefWindowProcW (h, msg, wp, lp); // Fenster erst fertig zerstoeren, sonst scheitert UnregisterClass
-			st->releaseResources (); // haelt sich ueber das shared-Handle 'st' bis hierher lebendig
+			st->self_.reset (); // loest den Self-Zyklus: ViewState darf jetzt weg
+			LRESULT r = DefWindowProcW (h, msg, wp, lp); // Fenster erst fertig zerstoeren
+			st->releaseResources (); // haelt sich ueber das shared-Handle 'st' bis hierher lebendig; UnregisterClass entfaellt komplett
 			return r;
 		}
 		case WM_PAINT: paint (*st, h); return 0;
 		case WM_TIMER:
 			if (ui.tick ()) st->redraw ();
-			updateFocus (*st, false);
+			if (st->attachedFlag) updateFocus (*st, false); // Fokusarbeit ist Sache der DAW-Beziehung, nicht des Zombie-Fensters
 			return 0;
 		case WM_MOUSEACTIVATE: return MA_ACTIVATE;
 		case WM_LBUTTONDOWN:
 			SetCapture (h);
-			st->resizing = ui.gripRect ().has (x, y);
+			st->resizing = st->attachedFlag && ui.gripRect ().has (x, y); // ohne anhaengiges View darf requestSize (faengt die View-This) nicht aufgerufen werden
 			if (st->resizing) { RECT r; GetClientRect (h, &r); GetCursorPos (&st->start); st->w0 = r.right; st->h0 = r.bottom; }
 			else perform (st, ui.mouseDown (x, y));
 			return 0;
@@ -575,6 +582,34 @@ HINSTANCE module ()
 }
 std::wstring className () { wchar_t b[64]; swprintf (b, 64, L"AkkordfinderView_%p", (void*)module ()); return b; }
 
+// Die Fensterklasse wird GENAU EINMAL registriert und niemals wieder deregistriert:
+// Eine registrierte Klasse haelt die DLL laut Windows fest im Speicher. Zusammen mit dem
+// expliziten Pin unten kann die DAW die DLL nie entladen, waehrend noch Fenster/Nachrichten
+// unserer Klasse laufen - die klassische Zombie-Fenster->entladener-Code-Kaskade ist damit
+// konstruktiv ausgeschlossen, unabhaengig von Thread und Aufruflage der DAW.
+std::once_flag classOnce;
+bool classOk = false;
+void registerClass ()
+{
+	std::call_once (classOnce, [] {
+		WNDCLASSW wc {};
+		std::wstring n = className ();
+		wc.lpfnWndProc = wndProc; wc.hInstance = module (); wc.lpszClassName = n.c_str ();
+		classOk = RegisterClassW (&wc) != 0;
+	});
+}
+// Zweite Pin-Sicherung: ohne UNCHANGED_REFCOUNT erhoeht GetModuleHandleExW den Ladezaehler der DLL
+// dauerhaft (es gibt bewusst kein Gegenstueck per FreeLibrary). FreeLibrary der DAW schlaegt dann
+// fehl, solange das Programm laeuft - das ist gewollt und kein Fehler.
+void pinModule ()
+{
+	static std::once_flag once;
+	std::call_once (once, [] {
+		HMODULE m = nullptr;
+		GetModuleHandleExW (GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, reinterpret_cast<LPCWSTR> (&once), &m);
+	});
+}
+
 class WinPlugView : public Steinberg::CPluginView, public Steinberg::IPlugViewContentScaleSupport {
 public:
 	WinPlugView (std::shared_ptr<Model> m, std::function<void ()> ch) : st_ (std::make_shared<ViewState> (std::move (m), std::move (ch)))
@@ -587,7 +622,7 @@ public:
 		};
 		apply (px (st_->model->viewW), px (st_->model->viewH));
 	}
-	~WinPlugView () override { detach (); }
+	~WinPlugView () override { st_->attachedFlag = false; } // requestSize/changed faengt diese View-This - ab hier nichts damit mehr aufrufen
 
 	Steinberg::tresult PLUGIN_API isPlatformTypeSupported (Steinberg::FIDString t) SMTG_OVERRIDE { return t && strcmp (t, Steinberg::kPlatformTypeHWND) == 0 ? Steinberg::kResultTrue : Steinberg::kResultFalse; }
 	Steinberg::tresult PLUGIN_API canResize () SMTG_OVERRIDE { return Steinberg::kResultTrue; }
@@ -618,20 +653,24 @@ public:
 	}
 	Steinberg::tresult PLUGIN_API attached (void* parent, Steinberg::FIDString type) SMTG_OVERRIDE
 	{
-		if (!parent || isPlatformTypeSupported (type) != Steinberg::kResultTrue || st_->hwnd) return Steinberg::kResultFalse;
+		if (!parent || isPlatformTypeSupported (type) != Steinberg::kResultTrue) return Steinberg::kResultFalse;
+		if (HWND old = st_->hwnd) { // Re-Attach derselben View (Editor erneut geoeffnet):
+			if (IsWindow (old) && GetWindowThreadProcessId (old, nullptr) != GetCurrentThreadId ()) return Steinberg::kResultFalse; // altes Fenster gehoert einem anderen Thread: lieber ablehnen als zwei Fenster riskieren
+			if (IsWindow (old)) DestroyWindow (old); // selber Thread: WM_NCDESTROY laeuft synchron und raeumt das alte Fenster vollstaendig
+		}
 		st_->ole = SUCCEEDED (OleInitialize (nullptr));
 		st_->thread = GetCurrentThreadId ();
-		if (openViews++ == 0) {
-			WNDCLASSW wc {};
-			std::wstring n = className ();
-			wc.lpfnWndProc = wndProc; wc.hInstance = module (); wc.lpszClassName = n.c_str ();
-			RegisterClassW (&wc);
-		}
+		pinModule ();     // DLL dauerhaft erhoht: Entladen mit offenen Fenstern/Klasse kann nicht mehr schiefgehen
+		registerClass (); // genau einmal, wird nie deregistriert
+		if (!classOk) { st_->releaseResources (); return Steinberg::kResultFalse; } // noch kein Fenster: hier direkt aufraeumen
+		st_->cleaned = false; // derselbe ViewState kann nach einem Re-Attach ein neues Fenster bekommen
 		st_->gdi = std::make_unique<Gdi> ();
 		HWND h = CreateWindowExW (0, className ().c_str (), L"Akkordfinder", WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS, 0, 0, rect.getWidth (), rect.getHeight (),
 		                          static_cast<HWND> (parent), nullptr, module (), nullptr);
 		if (!h) { st_->releaseResources (); return Steinberg::kResultFalse; } // noch kein Fenster: hier direkt aufraeumen
 		st_->hwnd = h;
+		st_->self_ = st_;    // Self-Zyklus: ViewState ueberlebt das View-Release; USERDATA zeigt nie auf einen freigegebenen ViewState,
+		st_->attachedFlag = true; // solange das Fenster lebt. Raeumen uebernimmt ausschliesslich WM_NCDESTROY.
 		SetWindowLongPtrW (h, GWLP_USERDATA, reinterpret_cast<LONG_PTR> (st_.get ()));
 		auto* t = new DropTarget (st_);
 		RegisterDragDrop (h, t);
@@ -639,10 +678,14 @@ public:
 		SetTimer (h, 1, 1000 / Ui::kFps, nullptr);
 		return CPluginView::attached (parent, type);
 	}
-	Steinberg::tresult PLUGIN_API removed () SMTG_OVERRIDE { detach (); return CPluginView::removed (); }
+	Steinberg::tresult PLUGIN_API removed () SMTG_OVERRIDE
+	{
+		st_->attachedFlag = false; // Zombie-Fenster darf keine Host-Rueckrufe/Dialoge mehr ausloesen
+		return CPluginView::removed ();
+	}
 	Steinberg::tresult PLUGIN_API onKeyDown (Steinberg::char16, Steinberg::int16 code, Steinberg::int16 mods) SMTG_OVERRIDE
 	{
-		if (!st_->hwnd || mods || (code != Steinberg::KEY_LEFT && code != Steinberg::KEY_RIGHT)) return Steinberg::kResultFalse;
+		if (!st_->hwnd || !st_->attachedFlag || mods || (code != Steinberg::KEY_LEFT && code != Steinberg::KEY_RIGHT)) return Steinberg::kResultFalse;
 		return arrowKey (*st_, code == Steinberg::KEY_LEFT ? -1 : 1) ? Steinberg::kResultTrue : Steinberg::kResultFalse;
 	}
 	Steinberg::tresult PLUGIN_API onKeyUp (Steinberg::char16, Steinberg::int16 code, Steinberg::int16 mods) SMTG_OVERRIDE
@@ -674,16 +717,12 @@ private:
 	}
 	void detach ()
 	{
-		HWND h = st_->hwnd;
-		if (!h) return;
-		// DestroyWindow/OleUninitialize ueber fremde Threads schlagen still fehl bzw. sind undefiniert.
-		// Reaper entlaesst FX beim Projektwechsel verzoegert und moeglichweise auf einem fremden Thread.
-		if (IsWindow (h) && GetWindowThreadProcessId (h, nullptr) != GetCurrentThreadId ()) {
-			st_->self_ = st_; // ViewState ueberlebt WinPlugView, bis der Fenster-Thread den Shutdown verarbeitet
-			PostMessageW (h, kMsgShutdown, 0, 0);
-			return;
-		}
-		if (IsWindow (h)) DestroyWindow (h); // derselbe Thread: WM_NCDESTROY raeumt synchron auf
+		// FIX #2: bewusst leer. Das Fenster gehoert der DAW; es ueberlebt das View-Release ("Zombie"), und das
+		// ist sicher, weil USERDATA per Self-Zyklus nie auf einen freigegebenen ViewState zeigt und attachedFlag
+		// alle Host-seitigen Aktionen abschaltet. Ein DestroyWindow/PostMessage von hier schlaegt je nach
+		// Aufrufer-Thread still fehl (fremder Thread) oder wird nie abgearbeitet (Thread ohne Nachrichten-
+		// pumpe, z.B. Reaper-Scan-Worker) - beides fuehrte zu Haengern bzw. Zombie-Fenster in entladenem Code.
+		// Aufraeumen passiert ausschliesslich in WM_NCDESTROY auf dem Fenster-Thread.
 	}
 	State st_;
 	double factor_ = 1;

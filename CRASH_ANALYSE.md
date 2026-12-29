@@ -1,6 +1,23 @@
 # Crash-Analyse: Reaper-Absturz beim Projekt-Laden/Schließen (VST3, Windows)
 
-## Stand (aktuell: FIX #1 REICHT NICHT – NEUER PLAN UNTEN, NOCH NICHT IMPLEMENTIERT)
+## Stand (aktuell: FIX #2 IMPLEMENTIERT, Wine-Tests gruen – wartet auf Reaper-Gegentest)
+### Was FIX #2 getan hat:
+1. `detach()` ist **leer**. Kein DestroyWindow/PostMessage; das Fenster ueberlebt das View-Release bewusst ("Zombie", gehoert der DAW).
+2. ViewState haengt am Fenster: `attached()` setzt `st_->self_ = st_` + `attachedFlag=true`; `removed()`/Dto loeschen das Flag. Host-Aktionen (Dialoge, requestSize, changed, Tasten, Drop) sind am Zombie abgeschaltet; Modell/Gdi/Ui bleiben per shared_ptr gueltig.
+3. DLL-Pinning doppelt: Klasse wird `call_once` registriert und **nie** deregistriert (`UnregisterClassW` entfernt); zusaetzlich erhoht `pinModule()` (GetModuleHandleExW FROM_ADDRESS) den Ladezaehler dauerhaft. `openViews` und `kMsgShutdown` sind raus.
+4. `WM_NCDESTROY` ist der einzige Raeum-Punkt (idempotent ueber `cleaned`): USERDATA=0, RevokeDragDrop, self_.reset(), erst `DefWindowProcW`, dann `releaseResources()` (OleUninitialize nur bei Thread-Match, sonst bewusstes Leak).
+5. Re-Attach derselben View: erlaubt, wenn altes Fenster demselben Thread gehoert (wird synchron zerstoeset, `cleaned` zurueckgesetzt); bei fremdem Thread wird abgelehnt statt zwei Fenster zu riskieren.
+
+6. Neu entdeckt (Szenario 8): `CreateWindowExW` mit Elternfenster eines anderen Threads sendet
+   `WM_PARENTNOTIFY` per SendMessage an den Eltern-Thread. Endet der Worker sofort (join ohne Pumpen),
+   deadlockt schon das Attach – erklaert den sehr langen Scan mit der weg huschenden Fehlermeldung im
+   Fix-#1-Build unabhaengig vom Teardown. Test 8 laesst deshalb den Hauptthread pumpen.
+7. FreeLibrary-Semantik: mit Pin heißt `FreeLibrary==TRUE` nur "Zaehler dekrementiert". Echtes Entladen
+   prueft man ueber `GetModuleHandleA()==nullptr`. Beide Tests pruefen jetzt "DLL gepinnt" – das ist gewollt.
+### Wine-Ergebnisse nach FIX #2 (Wine 9.0, DISPLAY :10)
+- `host_win.exe`: alles bestanden (inkl. "Fenster ueberlebt removed (Zombie)", "DLL gepinnt", "mehrfach oeffnen").
+- `test_teardown.exe` Szenarien 1–8: alle durchgelaufen, Exit 0, jeweils "DLL entladen=0 (0=gepinnt und gewollt)".
+  Szenario 8 neu: attached auf Worker ohne je zu pumpen, removed()+release() auf Hauptthread – kein Crash, kein Haenger.
 ### Nutzer-Feedback zum Fix-#1-Build (Windows, echt Reaper):
 - Plugin-Scan in Reaper dauerte **sehr lange**, dann kam eine **Fehlermeldung, die zu schnell weg war** (nicht lesbar).
 - Plugin ließ sich laden, aber **nach Schließen des Plugin-Fensters crashte Reaper wieder**.
@@ -15,7 +32,7 @@
    `releaseResources()` läuft nie → Klasse bleibt registriert → DLL blockiert → Reaper wartet (Timeout)
    und meldet Fehler. (Der alte Build deregistrierte die Klasse bedingungslos → Entladen ging „schnell“ schief, aber ohne Scan-Hang.)
 
-### Geplanter defensiver Umbau (FIX #2, NICHT IMPLEMENTIERT – hier Implementierungsreihenfolge)
+### Geplanter defensiver Umbau (FIX #2) — SO IMPLEMENTIERT, siehe Zusammenfassung oben (Warum-Notizen:)  – hier Implementierungsreihenfolge)
 **Grundsatz: Der Code darf nie in Abhängigkeit vom Fremd-Thread „korrekt“ aufgeräumt werden müssen –
 alles so umbauen, dass jede Reihenfolge/Fremdthreadigkeit maximal undokumentiert aber sicher (kein Crash) ist.**
 1. `WinPlugView::detach()` **leer machen** (nur Kommentar, warum). Kein DestroyWindow, kein PostMessage.
@@ -112,15 +129,15 @@ $Z -m ziglang c++ "${COMMON[@]}" -o build/win/host_win.exe tests/host_win.cpp \
    src/{song,chords,edits,model,ui,platform_win}.cpp "${SRC[@]}" -lgdiplus -lcomdlg32
 # Wine: DISPLAY=:10.0, cd build/win
 wine ./host_win.exe      "$PWD/Akkordfinder.vst3/Contents/x86_64-win/Akkordfinder.vst3"
-wine ./test_teardown.exe <1..7> "$PWD/Akkordfinder.vst3/Contents/x86_64-win/Akkordfinder.vst3"
+wine ./test_teardown.exe <1..8> "$PWD/Akkordfinder.vst3/Contents/x86_64-win/Akkordfinder.vst3"
 ```
  Achtung: `./build.sh win` löscht `build/win/` komplett (auch die Test-Exes) → danach neu kompilieren.
 
 ## Nächste Schritte
-1. **FIX #2 implementieren** (siehe oben, Punkte 1–5) — detach leeren, self_ bei attached,
-   Klasse nie deregistieren, DLL pinnt, attachedFlag, NCDESTROY idempotent.
-2. Test-Suite erweitern: Szenario 8 „attached auf Worker-Thread, der ohne Pumpen endet“ +
-   danach removed()+release vom Hauptthread (erwartet: kein Crash/Hang, DLL evtl. bewusst nicht entladbar —
-   dann `FreeLibrary` schlägt fehl, das ist OK und KEIN Bug).
-3. Nutzer lässt Fix #2 in Reaper laufen; parallel Ereignisanzeige/ CrashDump wie oben sichern.
-4. optional: Mac-Build (`./build.sh mac`) nicht geprüft — Fix betrifft nur `platform_win.cpp`.
+1. ~~FIX #2 implementieren~~ – erledigt (Punkte 1–5 + Re-Attach + Pinning, Tests angepasst).
+2. ~~Szenario 8~~ – erledigt; "DLL bewusst nicht entladbar" ist jetzt Sollstand beider Tests.
+3. **Nutzer laesst Fix #2 in Reaper laufen**; parallel Ereignisanzeige/CrashDumps sichern wie oben.
+   Wichtig: Die DLL laesst sich nun bewusst nicht entladen – das ist der Schutz, kein Fehler.
+4. optional: Mac-Build (`./build.sh mac`) nicht geprueft – Fix betrifft nur `platform_win.cpp`.
+5. Wine-Hinweis unveraendert: vor host_win-Lauf `Standard.akkordfinder` loeschen.
+
