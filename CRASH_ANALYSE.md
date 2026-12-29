@@ -184,3 +184,57 @@ wine ./test_teardown.exe <1..8> "$PWD/Akkordfinder.vst3/Contents/x86_64-win/Akko
      Heap-Zeiger-ins-Nichts aus (dangling?) – Kontext aus Register-/Stacknaehe lesen.
   5. Ergebnis hier eintragen und Fix gezielt ableiten (kein Raten mehr).
 
+
+## Dump-Analyse (Session 2 – ERGEBNISSE, noch nicht fertig)
+
+### Bestaetigt: Alle 3 Crashes sind in UNSEREM Modul
+Minidump 0.0.24, Module-Mapping (Offset = RVA ab Modulbasis):
+
+| Dump | Thread | Exception | Ort | Gearier-Addresse |
+|---|---|---|---|---|
+| reaper.exe.9748 | 0x1CC8 | ACCESS_VIOLATION (read) | Akkordfinder.vst3+0x5CCE | 0x118E0530 |
+| reaper.exe.20236 | 0x1A9C | ACCESS_VIOLATION (read) | Akkordfinder.vst3+0x5BCE | 0x107AD050 |
+| reaper.exe.12812 | 0x4934 | ACCESS_VIOLATION (read) | Akkordfinder.vst3+0x5CCE | 0x112605F0 |
+
+- 0x5BCE und 0x5CCE liegen 0x100 auseinander – vermutlich gleiche/benachbarte Funktion.
+- Alle Leseadressen im Bereich 0x10–0x12 MB (typischer Heap unter 4 GB) -> Dangling/Freed-Pointer.
+- Exception-Addresse im ExceptionRecord ist die IP (nicht Thread-Kontext verwechseln!).
+
+### Minidump-API-Notizen (minidump 0.0.24)
+- `md.exception.exception_records[i]`: `.ThreadId`, `.ExceptionRecord.ExceptionAddress/.ExceptionCode/.ExceptionInformation`, `.ThreadContext` (LocationDescriptor).
+- Thread-Eintraege: `md.threads.threads[].ThreadId` (nicht thread_id).
+- Module: `md.modules.modules[].baseaddress/endaddress/name` (nicht start_addr).
+- CONTEXT x64: Bytes direkt aus Dump-Datei bei `ThreadContext.Rva` lesen (Datei-Offset==RVA);
+  Register-Offsets: rax=0x78 rcx=0x80 rdx=0x88 rbx=0x90 rsp=0x98 rbp=0xa0 rsi=0xa8 rdi=0xb0
+  r8..r15=0xb8..0xf0, rip=0xf8.
+- Warnung: ExceptionRecord-Addresse und Thread-Kontext-rip koennen abweichen – ExceptionRecord benutzen!
+
+### PDB-Parsen (MSF) – FEHLGESCHLAGEN, verwerfen
+- ziglang-Paket hat KEIN capstone, KEIN llvm-pdbutil, `-Wl,/MAP/-MAP/--map` wird nicht unterstuetzt.
+- Selbstgeschriebener MSF-Reader (/tmp/pdb1.py) liest Superblock+Stream-Verzeichnis korrekt,
+  aber zig schreibt sein PDB mit EIGENEM Linker – DBI-/ModInfo-Layout wie MSVC/lld stimmt nicht
+  (Stream 9 beginnt 0x10BBF, kein 0xFFFFFFFF-Signaturstream auffindbar). Nicht weiterverfolgen.
+- IDEE fuer naechste Session: zuerst `build/zigenv/bin/python -m ziglang objdump --symbols <vst3>`
+  bzw. `--file-headers` testen – zig objdump koennte PDB lesen.
+
+### Plan Session 3 (empfohlener Weg: Byte-Pattern-Matching ohne PDB)
+1. PE-Sektionstabelle von build/win/Akkordfinder.vst3/Contents/x86_64-win/Akkordfinder.vst3
+   in Python parsen (e_lfanew bei 0x3C; Sektions-Header: Name, VA(p+12), SizeOfRawData(p+16),
+   PointerToRawData(p+20)); RVA->Dateioffset = ptr + (rva - va).
+2. 16–32 Code-Bytes bei RVA 0x5BCE und 0x5CCE extrahieren.
+3. build/win/obj/*.o (COFF, Machine 0x8664, Sektionen .text*): Rohbytes durchsuchen.
+   ACHTUNG: Relocations ueberschreiben Bytes im finalen Bild – kurzes Muster waehlen oder
+   Positionen der Section-Relocs (COFF-Reloc-Tabelle) als Wildcard maskieren.
+4. Fundstelle -> COFF-Symbolsymtabelle des .o: Symbol mit SectionNumber==sekt+1 und
+   groesstem Value <= Offset = Funktionsname (Name: First8==0 -> Stringtabelle bei
+   PointerToSymbolTable+18*nsym + [8:12]).
+5. Alternativ/Rueckfall: Disassembly-Kontext manuell lesen oder Test in Wine nachbauen
+   (Fenster schliessen NACH Tab-Wechsel – genau diese Sequenz in tests/test_teardown.cpp fehlt).
+6. Danach gezielten Fix ableiten. Vermutung: UI-Teardownpfad referenziert nach Tab-Wechsel ein
+   freigesetztes Objekt (CView/Edit), gelesen bei Fenster-Zerstoerung (WM_DESTROY/NCDESTROY).
+
+### Status
+- Code unveraendert (HEAD e2e63c7, Stand Race-Fix bb089ad ist getestet und gut bis auf den
+  einen Crash-Pfad).
+- Scripts: /tmp/md1.py (Dump-Kontext, laeuft), /tmp/pdb1.py (MSF-Basis, nutzlos).
+- Dumps: crashdata/*.dmp (in .gitignore).
