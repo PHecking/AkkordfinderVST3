@@ -25,7 +25,7 @@ VST3 and Audio Unit plugin for chord recognition in MIDI tracks, for Cubase, Log
 | macOS | Apple Silicon from macOS 11, Intel from macOS 10.15 |
 | Windows | Windows 10 and 11, 64-bit |
 
-The VST3 version is in use in Cubase on Apple Silicon. The versions for Windows and Intel Macs are new and have seen little testing so far. The Audio Unit is new and has not yet been tested in a DAW. The plugins are not signed with a developer certificate or notarized.
+The VST3 version is in use in Cubase on Apple Silicon, the Audio Unit has been tested in Logic Pro. The versions for Windows and Intel Macs are new and have seen little testing so far. The plugins are not signed with a developer certificate or notarized.
 
 ## Installation
 
@@ -130,7 +130,7 @@ VST3- und Audio-Unit-Plugin zur Akkorderkennung in MIDI-Spuren, für Cubase, Log
 | macOS | Apple Silicon ab macOS 11, Intel ab macOS 10.15 |
 | Windows | Windows 10 und 11, 64 Bit |
 
-In Cubase auf Apple Silicon ist die VST3-Version im Einsatz. Die Versionen für Windows und Intel-Macs sind neu und bisher wenig erprobt. Die Audio Unit ist neu und noch in keiner DAW getestet. Die Plugins sind nicht signiert oder notarisiert.
+In Cubase auf Apple Silicon ist die VST3-Version im Einsatz, die Audio Unit ist in Logic Pro getestet. Die Versionen für Windows und Intel-Macs sind neu und bisher wenig erprobt. Die Plugins sind nicht signiert oder notarisiert.
 
 ### Installation
 
