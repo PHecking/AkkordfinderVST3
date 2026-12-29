@@ -143,6 +143,15 @@ wine ./test_teardown.exe <1..8> "$PWD/Akkordfinder.vst3/Contents/x86_64-win/Akko
      gegen das Zombie/Pinning-Thema und fuer etwas Projekt-/State-Spezifisches.
      Build hat jetzt PDB (`-gcodeview`, heisst `build/win/Akkordfinder.pdb`); Sammelanleitung:
      `windows-crashprotokoll.md`. Naechster Schritt: Dump/Ereignisoffset abwarten und symbolisieren.
+   Nutzer-Antworten zur Reproduktion (important, unveraendert so gemeint):
+   - Genau EINE Akkordfinder-Instanz in dem abstuerzenden Projekt.
+   - Editorfenster war beim Tab-Wechsel OFFEN; crasht genauso, wenn es vorher geschlossen wurde.
+   - Das andere Projekt (in den anderen Tab geladen) enthaelt KEINEN Akkordfinder.
+   - Alle anderen Plugins in dem Projekt machen keine Probleme.
+   Konsequenz: Multi-Instance-/View-Wiederverwendung als Ursache unwahrscheinlich; der Crash haengt
+   an genau einer Instanz + deren Zustand/Ablauf. Offene und geschlossene View craschen gleich –
+   das schwaecht das Fenster-Modell als Ursache weiter ab, laesst es aber offen (Tab-Wechsel mit
+   offenem Fenster durchlaeuft trotzdem removed()/ggf. attached-Pfade).
 4. optional: Mac-Build (`./build.sh mac`) nicht geprueft – Fix betrifft nur `platform_win.cpp`.
    Aber: neuer heisser Kandidat (fensterunabhaengig; erklaert Projekt-/Zeitabhaengigkeit) – `ChordOut::reset()` lief ungesichert
    gegen das laufende `process()`: Reaper ruft `setActive(false)` auf dem Hauptthread, waehrend der

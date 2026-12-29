@@ -30,10 +30,12 @@ Beim Reaper-Start vorab Win+G (Xbox-Spieleleiste) öffnen und
 „Letzte 30 Sekunden aufnehmen" starten (oder einfach per Handy mitschneiden),
 dann den Scan laufen lassen. Foto/Screenshot des Fehlerfensters schicken.
 
-## 4. Drei Fragen zu dem Projekt, in dem Reaper abstürzt
-1. Wie viele Akkordfinder-Instanzen sind in diesem Projekt geladen?
-2. War das Akkordfinder-Fenster offen oder geschlossen, als du den Tab gewechselt hast?
-3. Enthält das andere Projekt, das du in den anderen Tab geladen hast, ebenfalls Akkordfinder?
+## 4. Drei Fragen zu dem Projekt, in dem Reaper abstürzt (beantwortet, Stand Fix #2)
+1. Wie viele Akkordfinder-Instanzen sind in diesem Projekt geladen? → genau eine
+2. War das Akkordfinder-Fenster offen oder geschlossen, als du den Tab gewechselt hast? → offen,
+   Absturz aber auch mit vorher geschlossenem Fenster
+3. Enthält das andere Projekt, das du in den anderen Tab geladen hast, ebenfalls Akkordfinder? → nein
+(Alle anderen Plugins im Projekt verhalten sich unauffällig.)
 
 ## Hinweis
 Dass sich die DLL nach Fix #2 bewusst nicht entladen lässt, ist gewollt und
