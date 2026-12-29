@@ -40,9 +40,10 @@ compile() { # Objektordner, Compiler...
 if [ $WHAT = win ]; then
 	CXX=(python3 -m ziglang c++ -target x86_64-windows-gnu)
 	FLAGS+=(-DUNICODE -D_UNICODE)
-	compile $B/obj "${CXX[@]}"
+	compile $B/obj "${CXX[@]}" -gcodeview
 	mkdir -p $OUT/Contents/{x86_64-win,Resources}
-	"${CXX[@]}" -shared -s -o $B/Akkordfinder.dll "${OBJ[@]}" -lgdiplus -lgdi32 -luser32 -lole32 -loleaut32 -luuid -lshell32 -lcomdlg32 -ladvapi32
+	"${CXX[@]}" -shared -gcodeview -o $B/Akkordfinder.dll "${OBJ[@]}" -lgdiplus -lgdi32 -luser32 -lole32 -loleaut32 -luuid -lshell32 -lcomdlg32 -ladvapi32
+	# PDB bleibt als $B/Akkordfinder.pdb liegen (Modul referenziert genau diesen Namen); nicht ins Bundle kopieren
 	cp "$SDK/LICENSE.txt" $OUT/Contents/Resources/LICENSE-VST3-SDK.txt
 	mv $B/Akkordfinder.dll $OUT/Contents/x86_64-win/Akkordfinder.vst3
 	echo "Fertig: $PWD/$OUT"; exit

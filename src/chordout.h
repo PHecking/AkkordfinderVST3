@@ -30,11 +30,14 @@ class ChordOut {
 public:
 	struct Ev { int offset; bool on; int pitch, vel, id; double ppq; };
 
-	void reset () { nAct_ = 0; pos_ = kNone; } // Host hat die Verarbeitung beendet
+	void reset () { resetSeq_.fetch_add (1, std::memory_order_release); } // Host-seitig beendet; Hauptthread-dsafe: schreibt nur ein Atomic,
+	// das Raeumen der internen Arrays uebernimmt der naechste process()-Aufruf (Audio-Thread) selbst.
 
 	// emit (const Ev&) wird zeitlich sortiert aufgerufen, Note-Offs vor Note-Ons
 	template <class F> void process (const Schedule* s, bool changed, bool playing, double t0, int samples, double perSample, F&& emit)
 	{
+		const int64_t r = resetSeq_.load (std::memory_order_acquire);
+		if (r != seen_) { seen_ = r; nAct_ = 0; pos_ = kNone; } // von reset() (fremder Thread) angefordert
 		n_ = 0;
 		if (!playing || !s || !s->enabled || samples <= 0 || perSample <= 0) { allOff (0, t0); pos_ = kNone; flush (emit); return; }
 		const double t1 = t0 + samples * perSample;
@@ -55,6 +58,8 @@ public:
 
 private:
 	struct Act { int pitch; double off; int id; };
+	std::atomic<int64_t> resetSeq_ {0}; // von reset() (Hauptthread) erhoeht; process() (Audio-Thread) holt es nach
+	int64_t seen_ = 0;
 	static constexpr double kNone = -1e18;
 	static constexpr int kMaxAct = 64, kMaxEv = 512;
 

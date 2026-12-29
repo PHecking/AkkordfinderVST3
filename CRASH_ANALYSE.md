@@ -138,6 +138,17 @@ wine ./test_teardown.exe <1..8> "$PWD/Akkordfinder.vst3/Contents/x86_64-win/Akko
 2. ~~Szenario 8~~ – erledigt; "DLL bewusst nicht entladbar" ist jetzt Sollstand beider Tests.
 3. **Nutzer laesst Fix #2 in Reaper laufen**; parallel Ereignisanzeige/CrashDumps sichern wie oben.
    Wichtig: Die DLL laesst sich nun bewusst nicht entladen – das ist der Schutz, kein Fehler.
+   → Nutzer-Feedback Fix #2: crasht WEITER, aber nur in DIESEM einen Projekt, und erst nach
+     Tab-Wechsel (anderes Projekt geladen) + Rueckkehr. Editor zu/auf vorher war ok. Das spricht
+     gegen das Zombie/Pinning-Thema und fuer etwas Projekt-/State-Spezifisches.
+     Build hat jetzt PDB (`-gcodeview`, heisst `build/win/Akkordfinder.pdb`); Sammelanleitung:
+     `windows-crashprotokoll.md`. Naechster Schritt: Dump/Ereignisoffset abwarten und symbolisieren.
 4. optional: Mac-Build (`./build.sh mac`) nicht geprueft – Fix betrifft nur `platform_win.cpp`.
+   Aber: neuer heisser Kandidat (fensterunabhaengig; erklaert Projekt-/Zeitabhaengigkeit) – `ChordOut::reset()` lief ungesichert
+   gegen das laufende `process()`: Reaper ruft `setActive(false)` auf dem Hauptthread, waehrend der
+   Audio-Thread noch in `process()` steckt (klassisches VST3-Muster). Fix: `reset()` schreibt jetzt nur
+   noch einen Atomic-Zaehler, der Audio-Thread raeumt sich selbst (see `src/chordout.h`).
+5. Windows-Build erzeugt PDB (`-gcodeview`, `build/win/Akkordfinder.pdb`); Crash-Offset aus dem
+   Ereignisprotokoll laesst sich damit hier symbolisieren. Anleitung fuer Nutzer: `windows-crashprotokoll.md`.
 5. Wine-Hinweis unveraendert: vor host_win-Lauf `Standard.akkordfinder` loeschen.
 
