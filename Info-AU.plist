@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+	<key>CFBundleDevelopmentRegion</key><string>de</string>
+	<key>CFBundleExecutable</key><string>Akkordfinder</string>
+	<key>CFBundleIdentifier</key><string>local.akkordfinder.au</string>
+	<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+	<key>CFBundleName</key><string>Akkordfinder</string>
+	<key>CFBundlePackageType</key><string>BNDL</string>
+	<key>CFBundleShortVersionString</key><string>2.4.0</string>
+	<key>CFBundleSignature</key><string>????</string>
+	<key>CFBundleSupportedPlatforms</key><array><string>MacOSX</string></array>
+	<key>CFBundleVersion</key><string>2.4.0</string>
+	<key>LSMinimumSystemVersion</key><string>10.15</string>
+	<key>NSHighResolutionCapable</key><true/>
+	<!-- version = Haupt * 65536 + Neben * 256 + Fehlerstand -->
+	<key>AudioComponents</key>
+	<array>
+		<dict>
+			<key>name</key><string>Akkordfinder: Akkordfinder</string>
+			<key>description</key><string>Akkorderkennung aus MIDI (Instrument)</string>
+			<key>factoryFunction</key><string>AkkordfinderAUFactory</string>
+			<key>type</key><string>aumu</string>
+			<key>subtype</key><string>akkf</string>
+			<key>manufacturer</key><string>Akkf</string>
+			<key>version</key><integer>132096</integer>
+			<key>resourceUsage</key><dict><key>temporary-exception.files.all.read-write</key><true/></dict>
+		</dict>
+		<dict>
+			<key>name</key><string>Akkordfinder: Akkordfinder MIDI</string>
+			<key>description</key><string>Akkorderkennung aus MIDI (MIDI-Effekt)</string>
+			<key>factoryFunction</key><string>AkkordfinderAUFactory</string>
+			<key>type</key><string>aumi</string>
+			<key>subtype</key><string>akkf</string>
+			<key>manufacturer</key><string>Akkf</string>
+			<key>version</key><integer>132096</integer>
+			<key>resourceUsage</key><dict><key>temporary-exception.files.all.read-write</key><true/></dict>
+		</dict>
+	</array>
+</dict></plist>

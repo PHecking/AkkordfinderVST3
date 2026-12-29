@@ -7,6 +7,7 @@
 #include <cstring>
 extern "C" {
 typedef const void* CFTypeRef;
+typedef long CFIndex;
 typedef const struct __CFAllocator* CFAllocatorRef;
 typedef const struct __CFString* CFStringRef;
 typedef struct __CFString* CFMutableStringRef;
@@ -14,8 +15,17 @@ typedef const struct __CFUUID* CFUUIDRef;
 typedef const struct __CFURL* CFURLRef;
 typedef const struct __CFLocale* CFLocaleRef;
 typedef const struct __CFDictionary* CFDictionaryRef;
+typedef struct __CFDictionary* CFMutableDictionaryRef;
+typedef const struct __CFArray* CFArrayRef;
+typedef const struct __CFData* CFDataRef;
+typedef const struct __CFNumber* CFNumberRef;
+typedef CFTypeRef CFPropertyListRef;
+typedef unsigned long CFTypeID;
+typedef CFIndex CFNumberType;
+struct CFDictionaryKeyCallBacks { CFIndex version; const void *retain, *release, *copyDescription, *equal, *hash; };
+struct CFDictionaryValueCallBacks { CFIndex version; const void *retain, *release, *copyDescription, *equal; };
+struct CFArrayCallBacks { CFIndex version; const void *retain, *release, *copyDescription, *equal; };
 typedef struct __CFBundle* CFBundleRef;
-typedef long CFIndex;
 typedef unsigned long CFOptionFlags;
 typedef unsigned char Boolean;
 typedef uint8_t UInt8;
@@ -35,6 +45,24 @@ enum : CFStringEncoding { kCFStringEncodingMacRoman = 0, kCFStringEncodingWindow
 	kCFStringEncodingUnicode = 0x0100, kCFStringEncodingUTF16 = 0x0100, kCFStringEncodingUTF8 = 0x08000100,
 	kCFStringEncodingMacCentralEurRoman = 29, kCFStringEncodingShiftJIS_X0213_00 = 0x0628 };
 extern const CFAllocatorRef kCFAllocatorDefault, kCFAllocatorNull;
+extern const CFDictionaryKeyCallBacks kCFTypeDictionaryKeyCallBacks;
+extern const CFDictionaryValueCallBacks kCFTypeDictionaryValueCallBacks;
+extern const CFArrayCallBacks kCFTypeArrayCallBacks;
+enum : CFNumberType { kCFNumberSInt32Type = 3 };
+CFTypeID CFGetTypeID (CFTypeRef);
+CFTypeID CFDictionaryGetTypeID (void);
+CFTypeID CFDataGetTypeID (void);
+CFTypeID CFNumberGetTypeID (void);
+CFTypeID CFStringGetTypeID (void);
+CFMutableDictionaryRef CFDictionaryCreateMutable (CFAllocatorRef, CFIndex, const CFDictionaryKeyCallBacks*, const CFDictionaryValueCallBacks*);
+void CFDictionarySetValue (CFMutableDictionaryRef, const void*, const void*);
+const void* CFDictionaryGetValue (CFDictionaryRef, const void*);
+CFDataRef CFDataCreate (CFAllocatorRef, const UInt8*, CFIndex);
+const UInt8* CFDataGetBytePtr (CFDataRef);
+CFIndex CFDataGetLength (CFDataRef);
+CFNumberRef CFNumberCreate (CFAllocatorRef, CFNumberType, const void*);
+Boolean CFNumberGetValue (CFNumberRef, CFNumberType, void*);
+CFArrayRef CFArrayCreate (CFAllocatorRef, const void**, CFIndex, const CFArrayCallBacks*);
 CFTypeRef CFRetain (CFTypeRef);
 void CFRelease (CFTypeRef);
 CFUUIDRef CFUUIDCreate (CFAllocatorRef);
@@ -64,4 +92,9 @@ void CFStringUppercase (CFMutableStringRef, CFLocaleRef);
 void CFStringNormalize (CFMutableStringRef, CFStringNormalizationForm);
 }
 static inline CFRange CFRangeMake (CFIndex a, CFIndex b) { return {a, b}; }
+#ifdef __APPLE__
 #define CFSTR(s) ((CFStringRef)__builtin___CFStringMakeConstantString (s))
+#else // tests/test_au.cpp laeuft unter Linux mit nachgebildetem CoreFoundation
+extern "C" CFStringRef akfTestString (const char*);
+#define CFSTR(s) akfTestString (s)
+#endif

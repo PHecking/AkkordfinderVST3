@@ -1,6 +1,7 @@
 // macOS-Oberflaeche: NSView, Drag & Drop in beide Richtungen, Dateidialoge.
 // Klassen werden zur Laufzeit erzeugt, damit es im DAW-Prozess keine Namenskollisionen gibt.
 #include "platform.h"
+#include "objc.h"
 #include "ui.h"
 #include "public.sdk/source/common/pluginview.h"
 #include "pluginterfaces/base/keycodes.h"
@@ -8,26 +9,9 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
-#include <objc/message.h>
-#include <objc/runtime.h>
 
 namespace akf {
 namespace {
-
-template <class R = void, class... A> R msg (id o, const char* sel, A... a)
-{
-	return reinterpret_cast<R (*) (id, SEL, A...)> (objc_msgSend) (o, sel_registerName (sel), a...);
-}
-id cls (const char* n) { return reinterpret_cast<id> (objc_getClass (n)); }
-id nsstr (const std::string& s) { id r = msg<id> (cls ("NSString"), "stringWithUTF8String:", s.c_str ()); return r ? r : msg<id> (cls ("NSString"), "string"); }
-std::string stdstr (id s) { const char* c = s ? msg<const char*> (s, "UTF8String") : nullptr; return c ? c : ""; }
-bool responds (id o, const char* sel) { return msg<BOOL> (o, "respondsToSelector:", sel_registerName (sel)); }
-id arr1 (id o) { return msg<id> (cls ("NSArray"), "arrayWithObject:", o); }
-
-struct Pool { // eigener Autorelease-Pool, unabhaengig vom Host
-	id p = msg<id> (msg<id> (cls ("NSAutoreleasePool"), "alloc"), "init");
-	~Pool () { msg (p, "drain"); }
-};
 
 struct CGCanvas final : Canvas {
 	CGContextRef c;
