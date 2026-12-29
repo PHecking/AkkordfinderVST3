@@ -2,7 +2,7 @@
 
 *[Deutsche Beschreibung weiter unten](#deutsch)*
 
-VST3 and Audio Unit plugin for chord recognition in MIDI tracks, for Cubase, Logic Pro and other DAWs. It reads a MIDI part, determines the chords and outputs them as MIDI.
+VST3, Audio Unit and CLAP plugin for chord recognition in MIDI tracks, for Cubase, Logic Pro, Bitwig Studio, REAPER and other DAWs. It reads a MIDI part, determines the chords and outputs them as MIDI.
 
 ![Plugin window](bilder/window-en.png)
 
@@ -25,7 +25,7 @@ VST3 and Audio Unit plugin for chord recognition in MIDI tracks, for Cubase, Log
 | macOS | Apple Silicon from macOS 11, Intel from macOS 10.15 |
 | Windows | Windows 10 and 11, 64-bit |
 
-The VST3 version is in use in Cubase on Apple Silicon, the Audio Unit has been tested in Logic Pro. The versions for Windows and Intel Macs are new and have seen little testing so far. The plugins are not signed with a developer certificate or notarized.
+The VST3 version is in use in Cubase on Apple Silicon, the Audio Unit has been tested in Logic Pro. The versions for Windows and Intel Macs are new and have seen little testing so far. The CLAP version passes clap-validator but has not yet been tested in a DAW. The plugins are not signed with a developer certificate or notarized.
 
 ## Installation
 
@@ -52,15 +52,27 @@ killall -9 AudioComponentRegistrar
 
 The command `auval -v aumi akkf Akkf` checks the MIDI effect, `auval -v aumu akkf Akkf` the instrument. If `AudioComponentRegistrar` is not running, the message “No matching processes” can be ignored.
 
-**Windows:** Quit the DAW, unpack the ZIP and copy the folder `Akkordfinder.vst3` to `C:\Program Files\Common Files\VST3`.
+**macOS, CLAP** (`Akkordfinder-macOS-CLAP.zip`), for Bitwig Studio, REAPER and other DAWs with CLAP support:
 
-The plugin appears in the DAW as an instrument, the Audio Unit also as a MIDI effect named “Akkordfinder MIDI”. The interface starts in German; it can be switched to English under “Einstellungen” → “Sprache”. Note names are switched separately under “Note names”.
+```sh
+mkdir -p ~/Library/Audio/Plug-Ins/CLAP
+rm -rf ~/Library/Audio/Plug-Ins/CLAP/Akkordfinder.clap
+cp -R ~/Downloads/Akkordfinder.clap ~/Library/Audio/Plug-Ins/CLAP/
+xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/CLAP/Akkordfinder.clap
+```
+
+**Windows, VST3** (`Akkordfinder-Windows.zip`)**:** Quit the DAW, unpack the ZIP and copy the folder `Akkordfinder.vst3` to `C:\Program Files\Common Files\VST3`.
+
+**Windows, CLAP** (`Akkordfinder-Windows-CLAP.zip`)**:** Quit the DAW, unpack the ZIP and copy the file `Akkordfinder.clap` to `C:\Program Files\Common Files\CLAP`.
+
+The plugin appears in the DAW as an instrument, the Audio Unit and CLAP versions also as a MIDI effect named “Akkordfinder MIDI”. The interface starts in German; it can be switched to English under “Einstellungen” → “Sprache”. Note names are switched separately under “Note names”.
 
 ## Usage
 
 - **Position:** The DAW does not tell the plugin where a dropped part is located in the project. If the part does not start in bar 1, the project bar is set with “Part at bar”. Playhead, MIDI output and bar numbers follow this setting.
 - **MIDI output:** In Cubase, select the Akkordfinder output as MIDI input on the target instrument track and switch on Monitor.
 - **Logic Pro:** Insert “Akkordfinder MIDI” in the MIDI FX slot of an instrument track. During playback, that instrument then plays the chords. While chords are being output, notes from the track itself are not passed on; with MIDI Out switched off or playback stopped, they pass through unchanged.
+- **CLAP:** “Akkordfinder MIDI” is a note effect and is placed before the instrument. It behaves like the MIDI effect in Logic Pro.
 - **Editor:** Click a chord. The arrow keys move to the previous or next chord.
 
   ![Chord editor](bilder/editor-en.png)
@@ -79,9 +91,11 @@ The plugin appears in the DAW as an instrument, the Audio Unit also as a MIDI ef
 ./build.sh mac   # VST3, universal bundle in build/mac
 ./build.sh au    # Audio Unit, universal bundle in build/au
 ./build.sh win   # Windows 64-bit in build/win, using Zig
+./build.sh clap-mac   # CLAP for macOS in build/clap-mac
+./build.sh clap-win   # CLAP for Windows in build/clap-win
 ```
 
-The script downloads the Steinberg VST3 SDK if needed. Requirements are listed at the top of the file. The packages so far were built on Linux; building directly on a Mac is intended but not yet tested.
+The script downloads the Steinberg VST3 SDK and the CLAP headers if needed. Requirements are listed at the top of the file. The packages so far were built on Linux; building directly on a Mac is intended but not yet tested.
 
 ## Structure
 
@@ -94,20 +108,21 @@ The script downloads the Steinberg VST3 SDK if needed. Requirements are listed a
 | `src/platform_mac.cpp`, `src/platform_win.cpp` | Window, drag & drop, dialogs |
 | `src/plugin.cpp` | VST3 integration |
 | `src/au.*`, `src/au_view.cpp` | Audio Unit integration |
+| `src/clap_plugin.cpp` | CLAP integration |
 | `shim`, `stubs` | Declarations for building the Mac plugin on Linux |
-| `tests` | Tests for recognition, plugin, editor, Audio Unit and Windows host |
+| `tests` | Tests for recognition, plugin, editor, Audio Unit, CLAP and Windows host |
 
 ## License
 
 MIT, see [LICENSE](LICENSE).
 
-Uses the VST3 SDK, © Steinberg Media Technologies GmbH, MIT license. VST and Cubase are trademarks of Steinberg Media Technologies GmbH.
+Uses the VST3 SDK, © Steinberg Media Technologies GmbH, MIT license, and the CLAP headers, © Alexandre Bique, MIT license. VST and Cubase are trademarks of Steinberg Media Technologies GmbH.
 
 ---
 
 ## Deutsch
 
-VST3- und Audio-Unit-Plugin zur Akkorderkennung in MIDI-Spuren, für Cubase, Logic Pro und andere DAWs. Es liest einen MIDI-Part ein, ermittelt die Akkorde und gibt sie als MIDI wieder aus.
+VST3-, Audio-Unit- und CLAP-Plugin zur Akkorderkennung in MIDI-Spuren, für Cubase, Logic Pro, Bitwig Studio, REAPER und andere DAWs. Es liest einen MIDI-Part ein, ermittelt die Akkorde und gibt sie als MIDI wieder aus.
 
 ![Plugin-Fenster](bilder/fenster.png)
 
@@ -130,7 +145,7 @@ VST3- und Audio-Unit-Plugin zur Akkorderkennung in MIDI-Spuren, für Cubase, Log
 | macOS | Apple Silicon ab macOS 11, Intel ab macOS 10.15 |
 | Windows | Windows 10 und 11, 64 Bit |
 
-In Cubase auf Apple Silicon ist die VST3-Version im Einsatz, die Audio Unit ist in Logic Pro getestet. Die Versionen für Windows und Intel-Macs sind neu und bisher wenig erprobt. Die Plugins sind nicht signiert oder notarisiert.
+In Cubase auf Apple Silicon ist die VST3-Version im Einsatz, die Audio Unit ist in Logic Pro getestet. Die Versionen für Windows und Intel-Macs sind neu und bisher wenig erprobt. Die CLAP-Version besteht den clap-validator, ist aber noch in keiner DAW getestet. Die Plugins sind nicht signiert oder notarisiert.
 
 ### Installation
 
@@ -157,15 +172,27 @@ killall -9 AudioComponentRegistrar
 
 Der Befehl `auval -v aumi akkf Akkf` prüft den MIDI-Effekt, `auval -v aumu akkf Akkf` das Instrument. Läuft `AudioComponentRegistrar` gerade nicht, kann die Meldung „No matching processes“ ignoriert werden.
 
-**Windows:** DAW beenden, ZIP entpacken und den Ordner `Akkordfinder.vst3` nach `C:\Program Files\Common Files\VST3` kopieren.
+**macOS, CLAP** (`Akkordfinder-macOS-CLAP.zip`), für Bitwig Studio, REAPER und andere DAWs mit CLAP-Unterstützung:
 
-Das Plugin erscheint in der DAW als Instrument, die Audio Unit zusätzlich als MIDI-Effekt „Akkordfinder MIDI“.
+```sh
+mkdir -p ~/Library/Audio/Plug-Ins/CLAP
+rm -rf ~/Library/Audio/Plug-Ins/CLAP/Akkordfinder.clap
+cp -R ~/Downloads/Akkordfinder.clap ~/Library/Audio/Plug-Ins/CLAP/
+xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/CLAP/Akkordfinder.clap
+```
+
+**Windows, VST3** (`Akkordfinder-Windows.zip`)**:** DAW beenden, ZIP entpacken und den Ordner `Akkordfinder.vst3` nach `C:\Program Files\Common Files\VST3` kopieren.
+
+**Windows, CLAP** (`Akkordfinder-Windows-CLAP.zip`)**:** DAW beenden, ZIP entpacken und die Datei `Akkordfinder.clap` nach `C:\Program Files\Common Files\CLAP` kopieren.
+
+Das Plugin erscheint in der DAW als Instrument, als Audio Unit und CLAP zusätzlich als MIDI-Effekt „Akkordfinder MIDI“.
 
 ### Bedienung
 
 - **Position:** Das Plugin erfährt von der DAW nicht, wo ein hineingezogener Part im Projekt liegt. Beginnt er nicht in Takt 1, wird der Projekttakt bei „Part ab Takt“ eingestellt. Playhead, MIDI-Ausgang und Taktzahlen richten sich danach.
 - **MIDI-Ausgang:** In Cubase auf der Ziel-Instrumentenspur den Ausgang von Akkordfinder als MIDI-Eingang wählen und den Monitor einschalten.
 - **Logic Pro:** „Akkordfinder MIDI“ auf einer Instrumentenspur in den Slot „MIDI-FX“ laden. Bei der Wiedergabe spielt das Instrument dieser Spur dann die Akkorde. Solange Akkorde ausgegeben werden, gelangen Noten der Spur selbst nicht zum Instrument; bei ausgeschaltetem MIDI-Out oder gestoppter Wiedergabe laufen sie unverändert durch.
+- **CLAP:** „Akkordfinder MIDI“ ist ein Noten-Effekt und wird vor das Instrument gesetzt. Er verhält sich wie der MIDI-Effekt in Logic Pro.
 - **Editor:** Klick auf einen Akkord. Die Pfeiltasten wechseln zum vorigen oder nächsten Akkord.
 
   ![Akkord-Editor](bilder/editor.png)
@@ -184,6 +211,8 @@ Das Plugin erscheint in der DAW als Instrument, die Audio Unit zusätzlich als M
 ./build.sh mac   # VST3, Universal-Bundle nach build/mac
 ./build.sh au    # Audio Unit, Universal-Bundle nach build/au
 ./build.sh win   # Windows 64 Bit nach build/win, mit Zig
+./build.sh clap-mac   # CLAP für macOS nach build/clap-mac
+./build.sh clap-win   # CLAP für Windows nach build/clap-win
 ```
 
 Das Skript lädt bei Bedarf das VST3-SDK von Steinberg. Voraussetzungen stehen am Anfang der Datei. Die bisherigen Pakete wurden unter Linux erzeugt; der Build direkt auf einem Mac ist vorgesehen, aber noch nicht getestet.
@@ -199,8 +228,9 @@ Das Skript lädt bei Bedarf das VST3-SDK von Steinberg. Voraussetzungen stehen a
 | `src/platform_mac.cpp`, `src/platform_win.cpp` | Fenster, Drag & Drop, Dialoge |
 | `src/plugin.cpp` | VST3-Anbindung |
 | `src/au.*`, `src/au_view.cpp` | Audio-Unit-Anbindung |
+| `src/clap_plugin.cpp` | CLAP-Anbindung |
 | `shim`, `stubs` | Deklarationen zum Bauen des Mac-Plugins unter Linux |
-| `tests` | Tests für Erkennung, Plugin, Editor, Audio Unit und Windows-Host |
+| `tests` | Tests für Erkennung, Plugin, Editor, Audio Unit, CLAP und Windows-Host |
 
 ### Lizenz
 

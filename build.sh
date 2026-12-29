@@ -1,11 +1,12 @@
 #!/bin/bash
-# Baut Akkordfinder als VST3 oder Audio Unit.
+# Baut Akkordfinder als VST3, Audio Unit oder CLAP.
 #   ./build.sh mac   Universal-Bundle fuer Apple Silicon und Intel   -> build/mac
 #   ./build.sh au    Audio Unit (AUv2) fuer beide Mac-Architekturen -> build/au
 #   ./build.sh win   64-Bit-Windows (nur unter Linux/macOS mit Zig)  -> build/win
+#   ./build.sh clap-mac, clap-win   dasselbe als CLAP                -> build/clap-mac, build/clap-win
 # Mac:   braucht die Xcode Command Line Tools (xcode-select --install)
-# Linux: braucht Zig (pip install ziglang); fuer "mac" und "au" zusaetzlich LLVM (lld, lipo) und rcodesign (RCODESIGN=/pfad)
-# Das VST3-SDK (MIT-Lizenz) wird bei Bedarf geladen oder ueber VST3SDK=/pfad angegeben.
+# Linux: braucht Zig (pip install ziglang); fuer die Mac-Pakete zusaetzlich LLVM (lld, lipo) und rcodesign (RCODESIGN=/pfad)
+# Das VST3-SDK (MIT-Lizenz) wird bei Bedarf geladen oder ueber VST3SDK=/pfad angegeben, ebenso die CLAP-Header (MIT-Lizenz) ueber CLAP=/pfad.
 set -euo pipefail
 cd "$(dirname "$0")"
 WHAT=${1:-mac}
@@ -14,35 +15,47 @@ if [ ! -d "$SDK/pluginterfaces/base" ]; then
 	git clone --depth 1 https://github.com/steinbergmedia/vst3sdk "$SDK"
 	git -C "$SDK" submodule update --init --depth 1 base pluginterfaces public.sdk
 fi
+CLAP=${CLAP:-$PWD/clap}
+if [[ $WHAT == clap-* && ! -d $CLAP/include/clap ]]; then
+	git clone --depth 1 --branch 1.2.9 https://github.com/free-audio/clap "$CLAP"
+fi
 case $WHAT in
 	mac) SRC=(src/{plugin,platform_mac}.cpp); MAIN=macmain; PLIST=Info.plist; EXT=vst3; EXPORT=(GetPluginFactory bundleEntry bundleExit) ;;
 	au) SRC=(src/{au,au_view,platform_mac}.cpp); PLIST=Info-AU.plist; EXT=component; EXPORT=(AkkordfinderAUFactory) ;;
 	win) SRC=(src/{plugin,platform_win}.cpp); MAIN=dllmain; EXT=vst3 ;;
-	*) echo "Aufruf: ./build.sh mac|au|win"; exit 1 ;;
+	clap-mac) SRC=(src/{clap_plugin,platform_mac}.cpp); PLIST=Info-CLAP.plist; EXT=clap; EXPORT=(clap_entry) ;;
+	clap-win) SRC=(src/{clap_plugin,platform_win}.cpp); EXT=clap ;;
+	*) echo "Aufruf: ./build.sh mac|au|win|clap-mac|clap-win"; exit 1 ;;
 esac
 SRC+=(src/{song,chords,edits,model,ui}.cpp)
 for f in base/source/{baseiids,fbuffer,fdebug,fobject,fstreamer,fstring,updatehandler}.cpp base/thread/source/flock.cpp \
 	pluginterfaces/base/{conststringtable,coreiids,funknown,ustring}.cpp \
 	public.sdk/source/common/{commoniids,pluginview,memorystream}.cpp; do SRC+=("$SDK/$f"); done
-if [ $WHAT != au ]; then
+if [ $EXT = vst3 ]; then
 	for f in main/{$MAIN,moduleinit,pluginfactory}.cpp vst/{vstbus,vstcomponentbase,vstinitiids,vstparameters,vstsinglecomponenteffect}.cpp; do SRC+=("$SDK/public.sdk/source/$f"); done
 fi
 export ZIG_GLOBAL_CACHE_DIR=${ZIG_GLOBAL_CACHE_DIR:-$PWD/build/zig}
 B=build/$WHAT; OUT=$B/Akkordfinder.$EXT
 rm -rf $B; mkdir -p $B
 FLAGS=(-std=c++17 -O2 -DRELEASE=1 -DNDEBUG -fvisibility=hidden -I"$SDK" -I. -Wno-deprecated-declarations -Wno-multichar)
+[ $EXT = clap ] && FLAGS+=(-I"$CLAP/include")
 
 compile() { # Objektordner, Compiler...
 	local dir=$1 i=0; shift; mkdir -p $dir; OBJ=()
 	for f in "${SRC[@]}"; do local o=$dir/$((i++)).o; OBJ+=($o); "$@" "${FLAGS[@]}" -c "$f" -o $o; done
 }
 
-if [ $WHAT = win ]; then
+if [[ $WHAT == *win ]]; then
 	CXX=(python3 -m ziglang c++ -target x86_64-windows-gnu)
 	FLAGS+=(-DUNICODE -D_UNICODE)
 	compile $B/obj "${CXX[@]}"
-	mkdir -p $OUT/Contents/{x86_64-win,Resources}
 	"${CXX[@]}" -shared -s -o $B/Akkordfinder.dll "${OBJ[@]}" -lgdiplus -lgdi32 -luser32 -lole32 -loleaut32 -luuid -lshell32 -lcomdlg32 -ladvapi32
+	if [ $EXT = clap ]; then # unter Windows eine einzelne Datei
+		mv $B/Akkordfinder.dll $OUT
+		cp "$SDK/LICENSE.txt" $B/LICENSE-VST3-SDK.txt; cp "$CLAP/LICENSE" $B/LICENSE-CLAP.txt
+		echo "Fertig: $PWD/$OUT"; exit
+	fi
+	mkdir -p $OUT/Contents/{x86_64-win,Resources}
 	cp "$SDK/LICENSE.txt" $OUT/Contents/Resources/LICENSE-VST3-SDK.txt
 	mv $B/Akkordfinder.dll $OUT/Contents/x86_64-win/Akkordfinder.vst3
 	echo "Fertig: $PWD/$OUT"; exit
@@ -81,6 +94,7 @@ else
 fi
 chmod 755 $BIN
 cp "$SDK/LICENSE.txt" $OUT/Contents/Resources/LICENSE-VST3-SDK.txt
+[ $EXT = clap ] && cp "$CLAP/LICENSE" $OUT/Contents/Resources/LICENSE-CLAP.txt
 cp $PLIST $OUT/Contents/Info.plist; printf 'BNDL????' > $OUT/Contents/PkgInfo
 if [ "$(uname)" = Darwin ]; then codesign --force --sign - $OUT; else "${RCODESIGN:-rcodesign}" sign $OUT; fi
 echo "Fertig: $PWD/$OUT"
