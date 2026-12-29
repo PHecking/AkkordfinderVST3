@@ -1,5 +1,6 @@
 #include "ui.h"
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 
 namespace akf {
@@ -79,7 +80,12 @@ void Ui::drawTimeline (Canvas& c, Rect r)
 	const Theme& T = kThemes[set_.theme];
 	const double k = ppq (r.w), total = ana_.bars.back ();
 	scroll_ = std::clamp (scroll_, 0.0, std::max (0.0, total * k - r.w));
-	auto X = [&] (double q) { return r.x + q * k - scroll_; };
+#ifdef _WIN32
+	const double off = std::round (scroll_ * scale_) / scale_; // ganze Pixel: GDI+-Schrift flimmert sonst beim Scrollen
+#else
+	const double off = scroll_;
+#endif
+	auto X = [&] (double q) { return r.x + q * k - off; };
 	const double top = r.y + 22, laneH = 46, bottom = r.y + r.h - laneH - 6;
 	c.pushClip (r);
 	double lastLabel = -1e9;
@@ -130,7 +136,7 @@ void Ui::drawTimeline (Canvas& c, Rect r)
 		c.fill ({x - 2.5, r.y + r.h - laneH, 5, laneH - 6}, T.text, 2);
 	}
 	if (showHead) {
-		const double x = X (head);
+		const double x = r.x + head * k - scroll_;
 		c.line (x, r.y + 2, x, r.y + r.h - 5, T.text, 1.5);
 		c.fill ({x - 4, r.y + 1, 8, 5}, T.text, 1.5);
 	}
@@ -572,7 +578,7 @@ bool Ui::wheel (double dx, double dy)
 	double old = scroll_;
 	double w = main_.w - 16, max = std::max (0.0, ana_.bars.back () * ppq (w) - w);
 	scroll_ = std::clamp (scroll_ - (std::fabs (dx) > std::fabs (dy) ? dx : dy), 0.0, max);
-	follow_ = !playInSong () || playVisible (); // weggescrollt: nicht zurueckspringen
+	userScrolled ();
 	return scroll_ != old;
 }
 
@@ -596,14 +602,15 @@ bool Ui::moveFocus (int dir)
 bool Ui::magnify (double x, double y, double amount)
 {
 	if (!hasSong () || showSettings_ || !main_.has (x, y)) return false;
-	const double w = main_.w - 16, k0 = ppq (w), px = std::clamp (x - main_.x - 8, 0.0, w);
+	const double w = main_.w - 16, k0 = ppq (w), 
+		px = engaged_ ? std::clamp (playX (), 0.0, w) : std::clamp (x - main_.x - 8, 0.0, w); // laufender Playhead bleibt stehen
 	const double base = std::max (w / std::max (1.0, ana_.bars.back ()), 26.0);
 	const double q = (px + scroll_) / k0;
 	zoom_ = k0 / base * std::clamp (1 + amount, .5, 2.0);
 	const double k1 = ppq (w);
 	zoom_ = k1 / base; // auf den erlaubten Bereich begrenzt
 	scroll_ = std::clamp (q * k1 - px, 0.0, std::max (0.0, ana_.bars.back () * k1 - w));
-	follow_ = !playInSong () || playVisible ();
+	if (!engaged_) userScrolled ();
 	return std::fabs (k1 - k0) > 1e-6;
 }
 
@@ -620,27 +627,63 @@ bool Ui::playVisible () const
 	return x >= 0 && x <= w;
 }
 
-// true, wenn sich der Playhead sichtbar bewegt hat. Blaettert beim Verlassen des Ausschnitts um.
+// Die DAW meldet die Position nur je Audioblock. Dazwischen laeuft die Anzeige mit dem Tempo weiter
+// und gleicht sich sanft an die gemeldeten Werte an.
+void Ui::updateClock ()
+{
+	const double now = clock ? clock () : std::chrono::duration<double> (std::chrono::steady_clock::now ().time_since_epoch ()).count ();
+	const double raw = m_.hostPos, perSec = m_.hostTempo / 60.0, dt = std::clamp (now - clkT_, 0.0, .25);
+	const bool play = m_.hostPlaying;
+	if (raw != clkRaw_) clkRawT_ = now;
+	if (!play || !clkPlay_) pos_ = raw;
+	else {
+		double est = pos_ + (now - clkRawT_ < .25 ? dt * perSec : 0); // keine Meldungen mehr: stehen bleiben
+		const double err = raw - est;
+		pos_ = std::fabs (err) > .2 * perSec ? raw : est + .1 * err;
+	}
+	clkT_ = now; clkRaw_ = raw; clkPlay_ = play;
+}
+
+// Nach Scrollen oder Zoomen von Hand: ausserhalb des Bildes ruht das Mitlaufen bis zum naechsten Start,
+// rechts der Mitte wartet es, bis der Playhead den Rand erreicht.
+void Ui::userScrolled ()
+{
+	engaged_ = false;
+	follow_ = !playInSong () || playVisible ();
+	hold_ = playInSong () && playVisible () && playX () > (main_.w - 16) / 2;
+}
+
+// true, wenn sich die Ansicht geaendert hat. Der Playhead laeuft bis zur Mitte und bleibt dort stehen,
+// waehrend der Inhalt darunter scrollt; am Ende des Stuecks laeuft er bis zum Rand weiter.
 bool Ui::trackPlayhead ()
 {
+	updateClock ();
 	if (!hasSong () || showSettings_) return false;
-	const double pos = m_.hostPos;
+	const double pos = pos_;
 	const bool play = m_.hostPlaying, in = playInSong ();
-	const bool moved = pos != lastPos_;
-	const bool jump = pos < lastPos_ || pos > lastPos_ + 2 || (play && !lastPlay_);
+	const bool jump = pos < lastPos_ - .05 || pos > lastPos_ + 2 || (play && !lastPlay_);
 	lastPos_ = pos; lastPlay_ = play;
 	if (!in) {
 		follow_ = true;
+		engaged_ = hold_ = false;
 		bool was = drawnX_ > -1e8;
 		drawnX_ = -1e9;
 		return was;
 	}
-	const double w = main_.w - 16, k = ppq (w);
-	if ((jump || (moved && follow_)) && !playVisible () && !editing ()) // beim Bearbeiten bleibt der Ausschnitt stehen
-		scroll_ = std::clamp (playQ () * k - w * .05, 0.0, std::max (0.0, ana_.bars.back () * k - w));
-	if (playVisible ()) follow_ = true;
-	const double x = playQ () * k - scroll_;
-	if (std::fabs (x - drawnX_) < .4) return false;
+	const double w = main_.w - 16, mid = w / 2, max = std::max (0.0, ana_.bars.back () * ppq (w) - w), before = scroll_;
+	auto place = [&] (double x) { scroll_ = std::clamp (playQ () * ppq (w) - x, 0.0, max); };
+	if (jump) engaged_ = hold_ = false;
+	if (!editing ()) { // beim Bearbeiten bleibt der Ausschnitt stehen
+		if (jump && !playVisible ()) place (mid);
+		if (playVisible () && !hold_) follow_ = true;
+		if (play && follow_) {
+			const double x = playX ();
+			if (!engaged_ && x >= (hold_ ? w : mid)) { engaged_ = true; hold_ = false; ease_ = x - mid; }
+			if (engaged_) { ease_ = std::fabs (ease_) < .5 ? 0 : ease_ * .85; place (mid + ease_); }
+		} else engaged_ = false;
+	} else engaged_ = false;
+	const double x = playX ();
+	if (std::fabs (x - drawnX_) < .25 && std::fabs (scroll_ - before) < .01) return false;
 	drawnX_ = x;
 	return true;
 }

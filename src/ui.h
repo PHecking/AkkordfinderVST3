@@ -1,6 +1,7 @@
 // Plattformunabhaengige Oberflaeche: zeichnet ueber Canvas, liefert Aktionen an die Plattform.
 #pragma once
 #include "model.h"
+#include <functional>
 
 namespace akf {
 
@@ -24,7 +25,8 @@ class Ui {
 public:
 	static constexpr int kW = 840, kH = 470;          // Entwurfsgroesse (100 %)
 	static constexpr int kMinW = 630, kMinH = 353, kMaxW = 3360, kMaxH = 1880;
-	static constexpr int kFps = 30;                    // so oft ruft die Plattform tick() auf
+	static constexpr int kFps = 60;                    // so oft ruft die Plattform tick() auf
+	std::function<double ()> clock;                    // Sekunden, fuer Tests austauschbar
 	explicit Ui (Model& m) : m_ (m) { setSize (kW, kH); }
 	// Skaliert alles gleichmaessig; ueberzaehlige Breite/Hoehe bekommt die Notenansicht.
 	// draw() und Mausmethoden rechnen in logischen Einheiten (Pixel / scale()).
@@ -85,9 +87,12 @@ private:
 	void sync ();
 	void drawTimeline (Canvas& c, Rect r);
 	double ppq (double width) const;
-	double playQ () const { return m_.hostPos - song_.origin; }  // Playhead relativ zum Stueck
+	double playQ () const { return pos_ - song_.origin; }  // Playhead relativ zum Stueck
 	bool playInSong () const { return m_.hostValid && !ana_.bars.empty () && playQ () >= 0 && playQ () < ana_.bars.back (); }
 	bool playVisible () const;
+	double playX () const { return playQ () * ppq (main_.w - 16) - scroll_; }
+	void updateClock ();
+	void userScrolled ();
 	bool trackPlayhead ();
 	// Zeile unter der Export-Flaeche, auf Hoehe der untersten Einstellung
 	Rect outRect () const { return {drag_.x, drag_.y + 114, 116, 28}; }
@@ -100,6 +105,9 @@ private:
 	int ver_ = -1;
 	double scroll_ = 0, zoom_ = 1;
 	double lastPos_ = -1e9, drawnX_ = -1e9; bool lastPlay_ = false, follow_ = true;
+	bool engaged_ = false, hold_ = false;      // Playhead steht in der Mitte / wartet nach Scrollen von Hand
+	double ease_ = 0;                          // Restabstand zur Mitte, klingt weich ab
+	double pos_ = 0, clkT_ = 0, clkRaw_ = 0, clkRawT_ = 0; bool clkPlay_ = false; // geglaettete Projektposition
 	bool hover_ = false;
 	const char* msg_[2] = {"", ""}; int msgTicks_ = 0;
 	enum class Press { None, Drag, Panel, Open, Save, Clear, Settings, Origin, Default, SaveSet, LoadSet, Lane, Border } press_ = Press::None;

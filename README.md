@@ -10,7 +10,8 @@ VST3-Plugin zur Akkorderkennung in MIDI-Spuren, für Cubase und andere DAWs. Es 
 - Kleinster Abstand der Akkordwechsel: Takt, halber Takt, Viertel oder Achtel
 - MIDI-Parts und MIDI-Dateien per Drag & Drop hinein, Akkorde per Drag & Drop oder als Datei hinaus
 - Akkorde bearbeiten: Grundton, Typ, Basston, Grenzen verschieben, teilen, verbinden
-- MIDI-Ausgang synchron zur Wiedergabe, mitlaufender Playhead
+- MIDI-Ausgang synchron zur Wiedergabe
+- Die Ansicht folgt der Wiedergabe: Der Playhead läuft bis zur Fenstermitte, danach scrollt der Inhalt
 - Grundstellung oder Stimmführung, mit oder ohne Basston
 - Oberfläche und Notennamen getrennt auf Deutsch (H, Cis, Es) oder Englisch (B, C#, Eb)
 - Skalierbares Fenster, acht Farbhintergründe

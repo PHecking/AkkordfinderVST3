@@ -10,7 +10,7 @@
 #include <cstring>
 #include <memory>
 
-#define AKF_VERSION "2.1.0"
+#define AKF_VERSION "2.2.0"
 
 using namespace Steinberg;
 using namespace Steinberg::Vst;
@@ -56,6 +56,7 @@ public:
 		}
 		if (const ProcessContext* c = d.processContext) {
 			bool ok = c->state & ProcessContext::kProjectTimeMusicValid;
+			if ((c->state & ProcessContext::kTempoValid) && c->tempo > 0) model_->hostTempo.store (c->tempo, std::memory_order_relaxed);
 			if (ok) model_->hostPos.store (c->projectTimeMusic, std::memory_order_relaxed);
 			model_->hostPlaying.store (ok && (c->state & ProcessContext::kPlaying), std::memory_order_relaxed);
 			if (ok) model_->hostValid.store (true, std::memory_order_relaxed);

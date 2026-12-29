@@ -23,12 +23,29 @@ int main ()
 	m.hostValid = true; m.hostPos = 64; auto cl = [&] (double x, double y) { u.mouseDown (x, y); return u.mouseUp (x, y); };
 	ck ("Beginn = Cursor", cl (766, 440) == Action::Changed && m.song ().origin == 64); u.tick (); shot ("/tmp/p0.png");
 	{ int v = m.settings ().midiOut; cl (640, 440); ck ("MIDI-Out umschaltbar", m.settings ().midiOut != v); cl (640, 440); ck ("Timeline oben rechts ohne Schaltflaeche", cl (760, 71) == Action::None && m.settings ().midiOut == v); }
-	m.hostPlaying = true; int frames = 0; bool lost = false; double lastX = -1; int pages = 0;
 	struct Head : CC { double x = -1; void line (double a, double b, double cx, double d, uint32_t v, double w) override { if (w == 1.5 && a == cx) x = a; CC::line (a, b, cx, d, v, w); } };
-	for (double q = 0; q < 127.9; q += .0667 * 1.2) { m.hostPos = 64 + q; if (u.tick ()) ++frames; if (std::fmod (q, 4) < .08) { Head c; u.draw (c); if (c.x < 24 || c.x > 816) lost = true; if (c.x < lastX) ++pages; lastX = c.x; if (q > 36 && q < 40) cairo_surface_write_to_png (c.s, "/tmp/p1.png"); } }
-	ck ("Playhead bleibt im Bild, blaettert um", !lost && pages >= 3 && pages <= 8 && frames > 500);
-	m.hostPos = 64 + 8; u.tick (); u.wheel (0, -2000); for (double q = 8; q < 16; q += .1) { m.hostPos = 64 + q; u.tick (); } { Head c; u.draw (c); ck ("Weggescrollt: springt nicht zurueck", c.x > 816 || c.x < 24); }
-	m.hostPos = 64 + 4; u.tick (); { Head c; u.draw (c); ck ("Sprung holt Playhead zurueck", c.x >= 24 && c.x <= 816); }
-	m.hostPos = 10; u.tick (); { Head c; u.draw (c); ck ("ausserhalb des Stuecks unsichtbar", c.x < 0); } ck ("Ruhe ohne Bewegung", !u.tick ());
+	auto hx = [&] { Head c; u.draw (c); return c.x; };
+	auto bar = [&] (int q) { Probe c; u.draw (c); (void)q; return c.bar9; };
+	// Wiedergabe mit simulierter Uhr: DAW meldet nur alle 46 ms (2048 Samples), Anzeige laeuft mit 60 Hz
+	double t = 100, rawT = 0; u.clock = [&] { return t; }; m.hostTempo = 120; double q0 = 64, t0 = t;
+	auto start = [&] (double q) { m.hostPlaying = false; m.hostPos = q; t += .02; u.tick (); m.hostPlaying = true; q0 = q; t0 = t; };
+	auto step = [&] { t += 1 / 60.; rawT = std::floor ((t - t0) / .0464) * .0464; m.hostPos = q0 + rawT * 2; return u.tick (); };
+	const double mid = 24 + 396; auto near = [] (double a, double b, double e) { return std::fabs (a - b) < e; };
+	start (64); double last = 0, maxStep = 0, minStep = 9; bool mono = true, still = true; int n = 0;
+	for (; n < 60 * 6; ++n) { step (); double x = hx (); if (n > 5) { maxStep = std::max (maxStep, x - last); minStep = std::min (minStep, x - last); } mono = mono && x >= last - .01; last = x; }
+	ck ("laeuft gleichmaessig bis zur Mitte", mono && near (last, 24 + 12 * 26, 4) && maxStep < 1.5 && minStep > .3);
+	for (; n < 60 * 9; ++n) step ();
+	double b0 = bar (0), bl = b0; maxStep = 0; minStep = 9; shot ("/tmp/p0.png");
+	for (int i = 0; i < 60 * 4; ++i) { step (); still = still && near (hx (), mid, .6); double b = bar (0); if (b > 30 && bl > 30) { maxStep = std::max (maxStep, bl - b); minStep = std::min (minStep, bl - b); } bl = b; }
+	shot ("/tmp/p1.png"); ck ("steht in der Mitte", still); ck ("Inhalt scrollt gleichmaessig", maxStep < 1.5 && minStep > .3); printf ("     Schrittweite %.2f bis %.2f Punkte je Bild\n", minStep, maxStep);
+	start (64 + 120); for (int i = 0; i < 30; ++i) step (); ck ("am Ende laeuft er weiter bis zum Rand", hx () > mid + 100); for (int i = 0; i < 160; ++i) step (); ck ("letzter Takt sichtbar", hx () > 740 && hx () <= 817);
+	start (64 + 40); step (); { double x = hx (); ck ("Sprung ausserhalb des Bildes: Mitte", near (x, mid, 3)); }
+	for (int i = 0; i < 30; ++i) step (); u.wheel (0, 200); double s1 = hx (); for (int i = 0; i < 60; ++i) step (); ck ("von Hand gescrollt: kein Zurueckspringen", hx () > s1 + 30); for (int i = 0; i < 60 * 6; ++i) step (); ck ("spaeter wieder in der Mitte", near (hx (), mid, 1));
+	u.wheel (0, 3000); for (int i = 0; i < 60; ++i) step (); { double x = hx (); ck ("weit weggescrollt: bleibt dort", x > 816 || x < 24); }
+	start (64 + 60); for (int i = 0; i < 20; ++i) step (); u.magnify (300, 150, .5); ck ("Zoom bei Wiedergabe um den Playhead", near (hx (), mid, 1)); for (int i = 0; i < 90; ++i) step (); ck ("bleibt danach in der Mitte", near (hx (), mid, 1));
+	u.resetZoom (300, 150); start (64 + 8); for (int i = 0; i < 60; ++i) step (); q0 = 64 + 8; t0 = t; step (); step (); ck ("Loop: springt sofort zurueck", hx () > 24 && hx () < 24 + 11 * 26);
+	{ start (64 + 60); for (int i = 0; i < 40; ++i) step (); u.mouseDown (400, 265); u.mouseUp (400, 265); double e = bar (0), x = hx (); for (int i = 0; i < 60; ++i) { step (); }
+		ck ("Editor offen: Inhalt steht", u.editing () && near (bar (0), e, .01) && hx () > x + 20); u.mouseDown (400, 265); u.mouseUp (400, 265); }
+	m.hostPlaying = false; t += 1; u.tick (); m.hostPos = 10; u.tick (); ck ("ausserhalb des Stuecks unsichtbar", hx () < 0); ck ("Ruhe ohne Bewegung", !u.tick ());
 	return bad;
 }

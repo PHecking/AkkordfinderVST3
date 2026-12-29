@@ -12,7 +12,7 @@ class Model {
 public:
 	ScheduleSlot schedule;        // Noten fuer den MIDI-Ausgang
 	// Transport der DAW, bei jedem Audioblock aktualisiert
-	std::atomic<double> hostPos {0};
+	std::atomic<double> hostPos {0}, hostTempo {120};
 	std::atomic<bool> hostPlaying {false}, hostValid {false};
 	std::atomic<int> viewW {840}, viewH {470}; // zuletzt benutzte Fenstergroesse
 
