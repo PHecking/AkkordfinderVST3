@@ -1,5 +1,47 @@
 HANDOFF: Linux-VST3-Version des Akkordfinders
 ==============================================
+STAND Session 7 Fortschritt (Dateidialog GELÖST, end-to-end getestet)
+---------------------------------------------------------------
+ZWEI URSPRÜNGLICHE FEHLER des "Datei laden"-Knopfs gefunden und behoben:
+1. haveTool() hatte einen Denkfehler: es leitete die Ausgabe von
+   `command -v zenity` nach >/dev/null um und prüfte dann, ob die ERFASSTE
+   Ausgabe nicht leer sei -> IMMER false -> askPath() lieferte still "" ->
+   Knopf tat nichts. Jetzt: Ausgabe wird gefangen und auf Nicht-Leerheit
+   geprueft (Plattform-Schicht, platform_linux.cpp).
+2. zenity 4.0.1 (GTK4) zeigt auf DIESEM xrdp-System (xorgxrdp ohne DRI3)
+   ÜBERHAUPT kein Fenster: es existiert nur ein unsichtbares 1x1-X-Fenster
+   (WM_CLASS zenity), auch auf :10. Haette man das nach Fix 1 einfach
+   aufgerufen, waere der Event-Thread endlos in einem unsichtbaren Dialog
+   festgehangen. DARUM neue Dialog-Kette in askPath():
+   a) python3 + Tkinter (hier vorhanden, Dialog erscheint sichtbar auf :10,
+      Titel "MIDI-Datei laden"/"MIDI-Datei speichern")  <- PRAFERIERT
+   b) zenity (fuer gut funktionierende GTK-Systeme)
+   c) kdialog. Fehlt alles, zeigt die UI die Meldung "Kein Dateidialog
+   gefunden: python3+Tk, zenity oder kdialog installieren" statt still zu
+   schweigen.
+KLICKWEG (verifiziert): Klick in die FLAECHE unter "MIDI-Clip oder MIDI-Datei
+hierher ziehen / oder klicken, um eine Datei auszuwaehlen" = main_-Rechteck bei
+ohne geladenes Lied -> Press::Panel -> Action::OpenFile. Der Button "Oeffnen"
+oben rechts funktioniert ebenso. (Die drag_-Flaeche ganz unten rechts reagiert
+nur bei bereits geladenen Akkorden auf Klick/MouseDown - Absicht, Drag-Start.)
+NEUE TESTS (build/click_linux + build/type_helper, Xephyr :99):
+tests/click_linux.cpp oeffnet das Plugin im Xephyr, klopft per XTEST in die
+main_-Mitte, meldet X-Fenster; tests/type_helper.cpp erkennt denTk-Dialog
+(Titel enthaelt "MIDI-Datei") und tippt per XTEST einen Pfad + Enter.
+ERGEBNIS Protokoll: action=1 (OpenFile) -> askPath: python3+Tk ->
+OpenFile pfad='/tmp/test.mid' -> geladen=1 bytes=185 (16 Noten, geparst von
+song.cpp parseMidi, Format-1-Datei). test_chords + test_edit unveraendert OK.
+DEBUG: AKF_DEBUG=1 beim Start der DAW auf der Konsole -> stderr-Ausgaben
+press/release/action/askPath-Werkzeug/Pfad/Ladeerfolg in platform_linux.cpp
+(bleibt drin, standardmaessig aus).
+INSTALLIERT: build/linux/.vst3 -> rsync -a --delete build/linux/Akkordfinder.vst3 ~/.vst3/
+ist passiert; Reaper muss neu gestartet/rescannt werden (neuer Dateihash).
+NUTZER-PRUEFUNG in Reaper auf :10: Plugininstanz neu laden, auf die dunkle
+Hauptflaeche klicken -> Tk-Dateidialogsichtbar -> .mid waehlen -> Noten da.
+WEITER OFFEN: Xdnd-Drop (Diagnoseideen unten unveraendert); popen blockiert
+waehrend des Dialogs unseren Event-Thread (GUI einfrieren, ueberlebt;
+asynchron spaeter moeglich); HiDPI; release.sh Linux-Zweig.
+
 STAND Session 7 BEGINN (Session 6 abgeschlossen)
 ------------------------------------------------
 NUTZER-BESTÄTIGT aus Reaper: Zittern WEG (Resize-Echo-Fix hat gereicht),

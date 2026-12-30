@@ -53,11 +53,14 @@ constexpr long kXembedFocusOut = 5;
 constexpr long kXembedMapped = 1 << 0;
 
 // --- kleine Datei-/Dialog-Helfer (OS-Dateiexplorer via zenity/kdialog) ---
+// Diagnose: AKF_DEBUG=1 im Host-Umfeld schreiben -> Meldungen auf stderr
+// (erscheinen z.B. bei 'reaper -v'); hilft wenn Dialoge scheinbar nicht starten.
+bool dbgOn () { static const int v = getenv ("AKF_DEBUG") ? 1 : 0; return v != 0; }
 std::string runCmd (const std::string& cmd)
 {
 	std::string out;
 	FILE* p = popen (cmd.c_str (), "r");
-	if (!p) return out;
+	if (!p) { if (dbgOn ()) fprintf (stderr, "[akf] popen FEHLGESCHLAGEN: %s\n", cmd.c_str ()); return out; }
 	char buf[4096];
 	size_t n;
 	while ((n = std::fread (buf, 1, sizeof buf, p))) out.append (buf, n);
@@ -65,7 +68,7 @@ std::string runCmd (const std::string& cmd)
 	while (!out.empty () && (out.back () == '\n' || out.back () == '\r')) out.pop_back ();
 	return out;
 }
-bool haveTool (const char* t) { return runCmd (std::string ("command -v ") + t + " >/dev/null 2>&1").size () > 0; }
+bool haveTool (const char* t) { return runCmd (std::string ("command -v ") + t).size () > 0; } // Pfad auf stdout != leer = installiert (friher mit >/dev/null wegleitet -> immer false!)
 bool readFile (const std::string& p, std::vector<uint8_t>& out)
 {
 	std::ifstream f (p, std::ios::binary);
@@ -88,17 +91,48 @@ std::string baseName (std::string p) // Pfad ohne Verzeichnis, ohne Endung
 	if (d != std::string::npos && d > 0) p.erase (d);
 	return p;
 }
-// Oeffnet den Dateiauswahldialog des Betriebssystems (zenity, sonst kdialog); "" = abgebrochen
-std::string askPath (bool save)
+// Oeffnet den Dateiauswahldialog des Betriebssystems; "" = abgebrochen.
+// Reihenfolge: python3+Tk (zuverlaessig auch auf einfachen X11/xrdp-Systemen; hier installiert),
+// dann zenity, dann kdialog. Achtung: zenity 4 (GTK4) bleibt auf manchen Systemen
+// unsichtbar (nur 1x1-X-Fenster) und wuerde hier endlos blockieren - darum erst an zweiter Stelle.
+// found=false wenn kein Dialog-Werkzeug vorhanden ist (UI zeigt dann eine Meldung statt still zu schweigen)
+bool haveTk ()
 {
+	static const int v = runCmd ("python3 -c 'import tkinter' 2>/dev/null && echo tk").find ("tk") != std::string::npos ? 1 : 0;
+	return v != 0;
+}
+std::string tkCmd (bool save)
+{
+	const std::string dlg = save
+		? "filedialog.asksaveasfilename(title=\"MIDI-Datei speichern\",defaultextension=\".mid\",filetypes=[(\"MIDI-Dateien\",\"*.mid *.midi\")])"
+		: "filedialog.askopenfilename(title=\"MIDI-Datei laden\",filetypes=[(\"MIDI-Dateien\",\"*.mid *.midi\"),(\"Alle Dateien\",\"*\")])";
+	return "python3 -c '"
+	       "import sys\n"
+	       "import tkinter as tk\n"
+	       "from tkinter import filedialog\n"
+	       "r=tk.Tk();r.withdraw();r.attributes(\"-topmost\",True)\n"
+	       "p=" + dlg + "\n"
+	       "sys.stdout.write(p)\n'";
+}
+std::string askPath (bool save, bool* found = nullptr)
+{
+	if (haveTk ())
+	{ if (found) *found = true;
+		if (dbgOn ()) fprintf (stderr, "[akf] askPath: python3+Tk\n");
+		return runCmd (tkCmd (save)); }
 	if (haveTool ("zenity"))
+	{ if (found) *found = true;
+		if (dbgOn ()) fprintf (stderr, "[akf] askPath: zenity\n");
 		return runCmd (save ? "zenity --file-selection --title='MIDI-Datei speichern' --save --confirm-overwrite"
 		                   " --file-filter='MIDI-Dateien | *.mid *.midi' 2>/dev/null"
 		                 : "zenity --file-selection --title='MIDI-Datei laden'"
-		                   " --file-filter='MIDI-Dateien | *.mid *.midi' --file-filter='Alle Dateien | *' 2>/dev/null");
+		                   " --file-filter='MIDI-Dateien | *.mid *.midi' --file-filter='Alle Dateien | *' 2>/dev/null"); }
 	if (haveTool ("kdialog"))
+	{ if (found) *found = true;
+		if (dbgOn ()) fprintf (stderr, "[akf] askPath: kdialog\n");
 		return runCmd (save ? "kdialog --title 'MIDI-Datei speichern' --getSaveFileName *.mid 2>/dev/null"
-		                    : "kdialog --title 'MIDI-Datei laden' --getOpenFileName *.mid *.midi 2>/dev/null");
+		                    : "kdialog --title 'MIDI-Datei laden' --getOpenFileName *.mid *.midi 2>/dev/null"); }
+	if (dbgOn ()) fprintf (stderr, "[akf] askPath: kein Tk, kein zenity, kein kdialog\n");
 	return {};
 }
 
@@ -356,47 +390,58 @@ private:
 	}
 	void action (Action a)
 	{
+		if (dbgOn ()) fprintf (stderr, "[akf] action=%d\n", (int) a);
 		redraw ();
 		switch (a) {
 			case Action::Changed: st_.changed (); break;
 			case Action::OpenFile: {
-				const std::string p = askPath (false);
+				bool tool = true;
+				const std::string p = askPath (false, &tool);
+				if (dbgOn ()) fprintf (stderr, "[akf] OpenFile pfad='%s'\n", p.c_str ());
 				if (!p.empty ())
 				{
 					std::vector<uint8_t> b;
 					const bool ok = readFile (p, b) && st_.model->load (b.data (), b.size (), baseName (p));
+					if (dbgOn ()) fprintf (stderr, "[akf] geladen=%d bytes=%zu\n", (int) ok, b.size ());
 					if (ok) st_.ui->clearMessage (); else st_.ui->setMessage ("Darin sind keine MIDI-Noten enthalten", "No MIDI notes found");
 					st_.changed ();
 				}
+				else if (!tool) st_.ui->setMessage ("Kein Dateidialog gefunden: python3+Tk, zenity oder kdialog installieren", "No file dialog: install python3-tk, zenity or kdialog");
 				break;
 			}
 			case Action::SaveFile: {
-				std::string p = askPath (true);
+				bool tool = true;
+				std::string p = askPath (true, &tool);
 				if (!p.empty ())
 				{
 					if (p.size () < 5 || p.compare (p.size () - 4, 4, ".mid") != 0) p += ".mid";
 					if (writeFile (p, st_.model->midi ())) st_.ui->setMessage ("Datei gesichert", "File saved");
 					else st_.ui->setMessage ("Datei konnte nicht gesichert werden", "Could not save the file");
 				}
+				else if (!tool) st_.ui->setMessage ("Kein Dateidialog gefunden: python3+Tk, zenity oder kdialog installieren", "No file dialog: install python3-tk, zenity or kdialog");
 				break;
 			}
 			case Action::SaveSettings: {
-				const std::string p = askPath (true);
+				bool tool = true;
+				const std::string p = askPath (true, &tool);
 				if (!p.empty ())
 				{
 					if (st_.model->saveSettings (p)) st_.ui->setMessage ("Einstellungen gespeichert", "Settings saved");
 					else st_.ui->setMessage ("Speichern fehlgeschlagen", "Could not save");
 				}
+				else if (!tool) st_.ui->setMessage ("Kein Dateidialog gefunden: python3+Tk, zenity oder kdialog installieren", "No file dialog: install python3-tk, zenity or kdialog");
 				break;
 			}
 			case Action::LoadSettings: {
-				const std::string p = askPath (false);
+				bool tool = true;
+				const std::string p = askPath (false, &tool);
 				if (!p.empty ())
 				{
 					if (st_.model->loadSettings (p)) st_.ui->setMessage ("Einstellungen geladen", "Settings loaded");
 					else st_.ui->setMessage ("Keine Akkordfinder-Einstellungen", "Not an Akkordfinder settings file");
 					st_.changed ();
 				}
+				else if (!tool) st_.ui->setMessage ("Kein Dateidialog gefunden: python3+Tk, zenity oder kdialog installieren", "No file dialog: install python3-tk, zenity or kdialog");
 				break;
 			}
 			case Action::BeginDrag: break; // TODO Stufe 3: Xdnd-Sendeseite (MIDI raus per Drag)
@@ -599,6 +644,7 @@ private:
 						}
 						break;
 					case ButtonPress:
+						if (dbgOn ()) fprintf (stderr, "[akf] press button=%d xy=%d,%d\n", e.xbutton.button, e.xbutton.x, e.xbutton.y);
 						if (e.xbutton.button == Button1) { held_ = true; action (st_.ui->mouseDown (e.xbutton.x, e.xbutton.y)); }
 						else if (e.xbutton.button == Button4) { if (st_.ui->wheel (0, 1)) action (Action::Changed); }
 						else if (e.xbutton.button == Button5) { if (st_.ui->wheel (0, -1)) action (Action::Changed); }
@@ -606,6 +652,7 @@ private:
 						else if (e.xbutton.button == kButton7) { if (st_.ui->wheel (-1, 0)) action (Action::Changed); }
 						break;
 					case ButtonRelease:
+						if (dbgOn ()) fprintf (stderr, "[akf] release button=%d xy=%d,%d\n", e.xbutton.button, e.xbutton.x, e.xbutton.y);
 						if (e.xbutton.button == Button1) { held_ = false; action (st_.ui->mouseUp (e.xbutton.x, e.xbutton.y)); }
 						break;
 					case MotionNotify:
