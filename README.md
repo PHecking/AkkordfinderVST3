@@ -62,7 +62,7 @@ mkdir -p ~/.vst3
 rsync -a --delete build/linux/Akkordfinder.vst3 ~/.vst3/
 ```
 
-Then rescan the plug-ins in the DAW. Requirements: an X11 session (Xorg or XWayland); file dialogs and drag & drop are not yet implemented on Linux.
+Then rescan the plug-ins in the DAW. Requirements: an X11 session (Xorg or XWayland); file dialogs (Tk, zenity or kdialog) and drag & drop via Xdnd (MIDI files in and out) work there, as verified under Reaper. Wayland without XWayland is not yet supported.
 
 The plugin appears in the DAW as an instrument, the Audio Unit also as a MIDI effect named “Akkordfinder MIDI”. The interface starts in German; it can be switched to English under “Einstellungen” → “Sprache”. Note names are switched separately under “Note names”.
 
@@ -178,7 +178,7 @@ mkdir -p ~/.vst3
 rsync -a --delete build/linux/Akkordfinder.vst3 ~/.vst3/
 ```
 
-Anschließend in der DAW die Plug-ins neu einlesen. Vorausgesetzt wird eine X11-Sitzung (Xorg oder XWayland); Datei-Dialoge und Drag & Drop fehlen auf Linux noch.
+Anschließend in der DAW die Plug-ins neu einlesen. Vorausgesetzt wird eine X11-Sitzung (Xorg oder XWayland); Datei-Dialoge (Tk, zenity oder kdialog) und Drag & Drop über Xdnd (MIDI-Dateien rein und raus) funktionieren dort, unter Reaper getestet. Wayland ohne XWayland wird noch nicht unterstützt.
 
 Das Plugin erscheint in der DAW als Instrument, die Audio Unit zusätzlich als MIDI-Effekt „Akkordfinder MIDI“.
 

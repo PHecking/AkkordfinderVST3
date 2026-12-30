@@ -1,6 +1,7 @@
 HANDOFF: Linux-VST3-Version des Akkordfinders
 ==============================================
-STAND Session 8 ENDE (Drag-SENDESEITE fertig, Xephyr-vollautomatisch belegt)
+STAND Session 8 ENDE (Drag-SENDESEITE fertig, Xephyr-vollautomatisch belegt
++ vom NUTZER in Reaper bestaetigt: MIDI-Item kommt per Drag an)
 ---------------------------------------------------------------------------
 ERLEDIGT: Action::BeginDrag -> Xdnd-5-Quellseite in platform_linux.cpp
 (startDrag/dragTarget/dragPosition/dragRelease/dragStatus/dragFinished/
@@ -30,13 +31,10 @@ Drop->SelectionRequest->URI 'file:///tmp/akkordfinder-test%20Akkorde.mid'->
 Finished(uebernommen=1); Temporaedatei ist valide SMF (MThd/MTrk, 144 bytes).
 Empfangs-Regression: 'Empfang: geladen /tmp/test.mid (185 bytes)', Finished(1).
 Abbruch ohne Ziel: kein Enter/Leave/Drop, sauber still.
-NUTZER-PRUEFUNG (Reaper :10, manuell): Plugin neu laden (rsync nach ~/.vst3 ist
-schon passiert, Re-scan/instanz neu), Akkorde laden, aus dem rosa Zugfeld unten
-rechts (OBEN, nicht den Sichern-Knopf unten!) ins Arrange ziehen -> MIDI-Item.
-Falls Reaper nix annimmt: Reaper hat SWELL-Xdnd; evtl. will er XdndDirectSave0
-(Dateiname statt URI) - dann nachrüsten: Property XdndDirectSave0 vors Ziel,
-beim Drop Datei an den Ziel-Pfad schreiben. AKF_DEBUG=1 im Terminal zeigt
-[akf] Drag:-Zeilen.
+NUTZER-PRUEFUNG in Reaper :10 ABGESCHLOSSEN: Drag aus dem Zugfeld ins Arrange
+funktioniert, MIDI-Item erscheint - Stufe 3 (Drag rein UND raus) gilt damit
+als erledigt und bestaetigt. XdndDirectSave0 war nicht noetig (Reaper nimmt
+text/uri-list). AKF_DEBUG=1 im Terminal zeigt weiterhin [akf]-Zeilen.
 OFFEN weiter: HiDPI, Textfelder/Fokus, Wayland, release.sh Linux-Zweig,
 popopen-blockierender Dateidialog (GUI-frisst-waehrend-dialog, bekannt).
 
