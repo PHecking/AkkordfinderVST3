@@ -25,7 +25,7 @@ VST3, Audio Unit and CLAP plugin for chord recognition in MIDI tracks, for Cubas
 | macOS | Apple Silicon from macOS 11, Intel from macOS 10.15 |
 | Windows | Windows 10 and 11, 64-bit |
 
-The VST3 version is in use in Cubase on Apple Silicon, the Audio Unit has been tested in Logic Pro. The versions for Windows and Intel Macs are new and have seen little testing so far. The CLAP version passes clap-validator but has not yet been tested in a DAW. The plugins are not signed with a developer certificate or notarized.
+The VST3 version is in use in Cubase on Apple Silicon, the Audio Unit has been tested in Logic Pro. The CLAP version loads in REAPER and passes clap-validator. The Windows version has been tested and runs. The version for Intel Macs has seen little testing so far. The plugins are not signed with a developer certificate or notarized.
 
 ## Installation
 
@@ -145,7 +145,7 @@ VST3-, Audio-Unit- und CLAP-Plugin zur Akkorderkennung in MIDI-Spuren, für Cuba
 | macOS | Apple Silicon ab macOS 11, Intel ab macOS 10.15 |
 | Windows | Windows 10 und 11, 64 Bit |
 
-In Cubase auf Apple Silicon ist die VST3-Version im Einsatz, die Audio Unit ist in Logic Pro getestet. Die Versionen für Windows und Intel-Macs sind neu und bisher wenig erprobt. Die CLAP-Version besteht den clap-validator, ist aber noch in keiner DAW getestet. Die Plugins sind nicht signiert oder notarisiert.
+In Cubase auf Apple Silicon ist die VST3-Version im Einsatz, die Audio Unit ist in Logic Pro getestet. Die CLAP-Version lädt in REAPER und besteht den clap-validator. Die Windows-Version ist als lauffähig getestet. Die Version für Intel-Macs ist bisher wenig erprobt. Die Plugins sind nicht signiert oder notarisiert.
 
 ### Installation
 
