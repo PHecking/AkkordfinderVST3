@@ -146,8 +146,8 @@ Thread-Bindungs-Fehler im View-Teardown (`src/platform_win.cpp`, früher `WinPlu
 - `test_teardown.exe` Szenarien 1–7: alle „durchgelaufen", jeweils „DLL entladen=1".
 - Hinweis Test-Wiederholung: `host_win.exe` speichert am Ende Einstellungen (inkl. Sprache) in
   `%APPDATA%\Akkordfinder\Standard.akkordfinder` (Wine-prefix). Ein Vorlauf mit umgeschalteter Sprache
-  lässt den „Dateiname"-Check des Folgelaufs scheitern („MIDI-Clip Chords.mid" statt „MIDI-Clip Akkorde.mid").
-  Vor dem Lauf löschen:
+  ließ den „Dateiname"-Check des Folgelaufs scheitern („MIDI-Clip Chords.mid" statt „MIDI-Clip Akkorde.mid").
+  Seit Session 11 loescht der Test diese Datei beim Start selbst (Idempotenz) – Vorloeschen nicht mehr noetig:
   `rm -f ~/.wine/drive_c/users/clickibunti/AppData/Roaming/Akkordfinder/Standard.akkordfinder`
 
 ## Build-Befehle
@@ -163,9 +163,16 @@ COMMON=(-std=c++17 -O1 -target x86_64-windows-gnu -DUNICODE -D_UNICODE -Ivst3sdk
 $Z -m ziglang c++ "${COMMON[@]}" -o build/win/test_teardown.exe tests/test_teardown.cpp "${SRC[@]}"
 $Z -m ziglang c++ "${COMMON[@]}" -o build/win/host_win.exe tests/host_win.cpp \
    src/{song,chords,edits,model,ui,platform_win}.cpp "${SRC[@]}" -lgdiplus -lcomdlg32
-# Wine: DISPLAY=:10.0, cd build/win
-wine ./host_win.exe      "$PWD/Akkordfinder.vst3/Contents/x86_64-win/Akkordfinder.vst3"
-wine ./test_teardown.exe <1..8> "$PWD/Akkordfinder.vst3/Contents/x86_64-win/Akkordfinder.vst3"
+# CLAP-Fenstertest (Windows-Block in tests/test_clap.cpp):
+$Z -m ziglang c++ -std=c++17 -O1 -target x86_64-windows-gnu -DUNICODE -D_UNICODE -I. -Iclap/include \
+   -Wno-deprecated-declarations -Wno-multichar -o build/test_clap_win.exe \
+   tests/test_clap.cpp src/{model,song,chords,edits}.cpp -lgdi32 -luser32 -lole32 -loleaut32 -luuid -lshell32 -ladvapi32
+# Wine: DISPLAY=:98, aus Repo-Root. Xephyr-Bildschirm MINDESTENS 1600x1000!
+# (Bei 1100x760 klemmt SetCursorPos am Rand -> Eckgriff/"Host lehnt ab" berichten Unsinn.)
+# Beispiel: Xephyr -screen 1680x1050 -ac :98 &
+wine build/win/host_win.exe      "$PWD/build/win/Akkordfinder.vst3/Contents/x86_64-win/Akkordfinder.vst3"
+wine build/win/test_teardown.exe <1..9> "$PWD/build/win/Akkordfinder.vst3/Contents/x86_64-win/Akkordfinder.vst3"
+wine build/test_clap_win.exe build/clap-win/Akkordfinder.clap
 ```
  Achtung: `./build.sh win` löscht `build/win/` komplett (auch die Test-Exes) → danach neu kompilieren.
 

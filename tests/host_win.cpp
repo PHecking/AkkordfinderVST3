@@ -17,6 +17,7 @@
 using namespace Steinberg; using namespace Steinberg::Vst;
 int bad = 0;
 void ck (const char* n, const std::string& g, const std::string& e) { bool ok = g == e; bad += !ok; printf ("%s %s: %s%s%s\n", ok ? "ok  " : "FAIL", n, g.c_str (), ok ? "" : "   erwartet ", ok ? "" : e.c_str ()); fflush (stdout); }
+std::string to_string8 (const std::wstring& w) { std::string s (w.size () * 4, 0); int n = WideCharToMultiByte (CP_UTF8, 0, w.c_str (), -1, s.data (), (int)s.size (), 0, 0); s.resize (n > 0 ? n - 1 : 0); return s; }
 void pump (int ms = 60) { DWORD t = GetTickCount (); MSG m; do { while (PeekMessageW (&m, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage (&m); DispatchMessageW (&m); } Sleep (2); } while ((int)(GetTickCount () - t) < ms); }
 void shot (HWND h, const char* f)
 {
@@ -52,6 +53,9 @@ struct Target : IDropTarget { // spielt das DAW-Projektfenster
 int main (int argc, char** argv)
 {
 	setvbuf (stdout, nullptr, _IONBF, 0); OleInitialize (nullptr);
+	// Idempotenz: der Vorlauf speichert am Ende Einstellungen (inkl. Sprache) in %APPDATA%\Akkordfinder -
+	// ohne Putz waere der naechste Run nicht mehr beim Default ("Dateiname"-Check waer sprachabhaengig FAIL).
+	{ std::wstring d = std::wstring (_wgetenv (L"APPDATA")) + L"\\Akkordfinder\\Standard.akkordfinder"; DeleteFileW (d.c_str ()); }
 	HMODULE dll = LoadLibraryA (argc > 1 ? argv[1] : "Akkordfinder.vst3"); if (!dll) { printf ("LoadLibrary %lu\n", GetLastError ()); return 1; }
 	((bool (*) ())GetProcAddress (dll, "InitDll")) (); auto* fac = ((IPluginFactory * (PLUGIN_API*)())GetProcAddress (dll, "GetPluginFactory")) (); PClassInfo ci; fac->getClassInfo (0, &ci);
 	IComponent* c = nullptr; fac->createInstance (ci.cid, IComponent::iid, (void**)&c); c->initialize (nullptr); FUnknownPtr<IEditController> ec (c);
@@ -82,7 +86,7 @@ int main (int argc, char** argv)
 	// Herausziehen mit echten Mauseingaben
 	auto mouse = [] (int x, int y, DWORD fl) { INPUT i {}; i.type = INPUT_MOUSE; i.mi.dx = (x * 65536 + GetSystemMetrics (SM_CXSCREEN) / 2) / GetSystemMetrics (SM_CXSCREEN); i.mi.dy = (y * 65536 + GetSystemMetrics (SM_CYSCREEN) / 2) / GetSystemMetrics (SM_CYSCREEN); i.mi.dwFlags = MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_MOVE | fl; SendInput (1, &i, sizeof i); Sleep (60); };
 	std::thread mt ([&] { Sleep (200); mouse (700, 340, 0); mouse (700, 340, MOUSEEVENTF_LEFTDOWN); for (int i = 1; i <= 10; ++i) mouse (700 - 50 * i, 340 + 50 * i, 0); mouse (200, 860, 0); mouse (200, 860, 0); mouse (200, 860, MOUSEEVENTF_LEFTUP); }); pump (2500); mt.join (); pump (300);
-	{ akf::Bytes b (100000); size_t n = 0; if (FILE* q = _wfopen (tg.got.c_str (), L"rb")) { n = fread (b.data (), 1, b.size (), q); fclose (q); } akf::Song s; bool ok = akf::parseMidi (b.data (), n, s); size_t sl = tg.got.find_last_of (L'\\'); ck ("Herausziehen: Datei mit Noten", ok && s.notes.size () == 32 ? "ok" : "? " + std::to_string (n), "ok"); ck ("Dateiname", tg.got.substr (sl + 1) == L"MIDI-Clip Akkorde.mid" ? "ok" : "?", "ok"); }
+	{ akf::Bytes b (100000); size_t n = 0; if (FILE* q = _wfopen (tg.got.c_str (), L"rb")) { n = fread (b.data (), 1, b.size (), q); fclose (q); } akf::Song s; bool ok = akf::parseMidi (b.data (), n, s); size_t sl = tg.got.find_last_of (L'\\'); ck ("Herausziehen: Datei mit Noten", ok && s.notes.size () == 32 ? "ok" : "? " + std::to_string (n), "ok"); ck ("Dateiname", tg.got.substr (sl + 1) == L"MIDI-Clip Akkorde.mid" ? "ok" : "? " + to_string8 (tg.got), "ok"); }
 	// Einstellungen: Standard speichern
 	click (550, 28); click (747, 73); shot (h, "w8.bmp"); { auto* m = state (); ck ("Sprache umgeschaltet", std::to_string (m->settings ().lang), "1"); delete m; } click (170, 247); shot (h, "w9.bmp"); { std::wstring d = std::wstring (_wgetenv (L"APPDATA")) + L"\\Akkordfinder\\Standard.akkordfinder"; ck ("Standard gespeichert", GetFileAttributesW (d.c_str ()) != INVALID_FILE_ATTRIBUTES ? "ok" : "?", "ok"); }
 	v->removed (); ck ("Fenster ueberlebt removed (Zombie, gewollt)", IsWindow (h) ? "ok" : "?", "ok"); ck ("mehrfach oeffnen", v->attached (top, "HWND") == kResultTrue ? "ok" : "?", "ok"); pump (); v->removed ();

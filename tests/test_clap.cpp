@@ -94,9 +94,19 @@ int main (int argc, char** argv)
 		auto drag = [&] (int dx, int dy) { GetClientRect (c, &r); POINT a {r.right - 4, r.bottom - 4}, s = a; ClientToScreen (c, &s); SetCursorPos (s.x, s.y); SendMessageW (c, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM (a.x, a.y)); SetCursorPos (s.x + dx, s.y + dy); SendMessageW (c, WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM (a.x + dx, a.y + dy)); GetClientRect (c, &r); SendMessageW (c, WM_LBUTTONUP, 0, MAKELPARAM (r.right - 4, r.bottom - 4)); GetClientRect (c, &r); };
 		drag (60, 30); ck ("Eckgriff ueber den Host", askW == 1060 && askH == 590 && r.right == 1060 && r.bottom == 590); agree = false; drag (50, 20); ck ("Host lehnt ab", askW == 1110 && r.right == 1060); agree = true; g->set_size (x.p, 840, 470);
 		dirty = 0; auto click = [&] (int a, int b) { SendMessageW (c, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM (a, b)); SendMessageW (c, WM_LBUTTONUP, 0, MAKELPARAM (a, b)); pump (40); }; click (660, 28); ck ("Aenderung an den Host gemeldet", dirty > 0 && x.save () != st);
-		play = true; beat = 64; for (int k = 0; k < 20; ++k) { x.run (); beat += .1; pump (10); } play = false; x.run (); g->hide (x.p); g->destroy (x.p); ck ("Fenster zerstoert", !IsWindow (c) && !g->get_size (x.p, &w, &h)); ck ("erneut oeffnen", g->create (x.p, "win32", false) && g->set_parent (x.p, &win)); pump (50); // bleibt offen: destroy muss aufraeumen
+		play = true; beat = 64; for (int k = 0; k < 20; ++k) { x.run (); beat += .1; pump (10); } play = false; x.run (); g->hide (x.p); g->destroy (x.p);
+		// Vertraertes Design (CRASH_ANALYSE.md FIX #2): destroy gibt die View frei, aber das Kindfenster
+		// gehoert dem Host und ueberlebt als inaktives Zombie-Fenster, bis DER es abraeumt (WM_NCDESTROY).
+		w = h = 0; ck ("View nach destroy zu, Fenster bleibt beim Host", !g->get_size (x.p, &w, &h) && IsWindow (c));
+		ck ("erneut oeffnen", g->create (x.p, "win32", false) && g->set_parent (x.p, &win)); pump (50);
+		HWND c2 = GetWindow (top, GW_CHILD); ck ("neues Kindfenster", c2 != nullptr);
+		g->hide (x.p); g->destroy (x.p); DestroyWindow (top); pump (100); // Host raeumt sein Fenster ab: Zombie raeumt sich selbst
+		ck ("keine eigenen Fenster mehr", !IsWindow (c) && !IsWindow (c2));
+		entry->deinit (); FreeLibrary (lib);
+		// DLL-Pinning (Klasse nie deregistriert + pinModule) ist ABSICHTT: die DLL bleibt im Prozess,
+		// damit Zombie-Fenster-Nachrichten nie in entladenen Code springen (vgl. host_win/test_teardown "DLL gepinnt").
+		ck ("DLL gepinnt (gewollt)", GetModuleHandleA ("Akkordfinder.clap") != nullptr);
 	}
-	ck ("kein Fenster uebrig", !GetWindow (top, GW_CHILD)); entry->deinit (); ck ("DLL entladen", FreeLibrary (lib) && !GetModuleHandleA ("Akkordfinder.clap"));
 #else
 	entry->deinit (); dlclose (lib);
 #endif

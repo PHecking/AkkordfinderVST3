@@ -1,8 +1,10 @@
 HANDOFF: Linux-VST3-Version des Akkordfinders
 ==============================================
-NEUESTER STAND: Session 10 ENDE (clap-linux fertig, committet 11089ca, gepusht).
-Detail unten bei '== Session 10 =='; gewuenschter naechster Schritt (Windows)
-unten bei '== GEWUENSCHTER NAECHSTER SCHRITT (Session 11) =='.
+NEUESTER STAND: Session 11 ENDE (Windows-Zweige unter Wine vollstaendig gruen:
+test_clap_win 'alles bestanden', host_win 2x hintereinander 'alles bestanden',
+teardown 1-9 durchgelaufen; committet und gepusht - Commit-Hash siehe Block
+'== SESSION 11 ENDE ==' ganz unten). Gewuenschter naechster Schritt (Session 12,
+Deploy auf echtem Windows) steht ganz unten.
 Der Rest der Datei ist Chronik (aeltere Sessions, unten juenger als oben? NEIN -
 Chronik steht oben aelter, neue Absaetze werden am ENDE angehaengt).
 --- Archivierte Balken (Historie): ---
@@ -648,3 +650,92 @@ DISPLAY=:99 build/clap_view_linux build/clap-linux/Akkordfinder.clap build/clap_
 Xephyr startet mit: Xephyr -screen 1100x760 -ac :99 &   (DISPLAY der Desktopsession ist :10 - NIE dort testen!)
 # CLAP installiert in: ~/.clap/Akkordfinder.clap   (VST3: ~/.vst3/)
 # Git: main auf Fork origin gepusht bis 11089ca; upstream/main = d81f450 (v2.6.1), keine offenen Merge-Konflikte bekannt.
+
+== SESSION 11 (clap-win, Wine-Verifikation) – Archivierte Chronik (Status siehe 'SESSION 11 ENDE' unten) ==
+Gebaut & lauffaehig: build/clap-win/Akkordfinder.clap, build/win/* (VST3), build/test_clap_win.exe,
+build/win/test_teardown.exe, build/win/host_win.exe (Zig, x86_64-windows-gnu; Befehle in CRASH_ANALYSE.md Mitte).
+
+Wine-Ergebnisse (DISPLAY=:98, Xephyr 1680x1050 – :99 ist mit 1100x760 ZU KLEIN!):
+- test_clap_win.exe: alle CLAP-Kernchecks gruen (Laden, Projekt, Chords, Transport, Loop, Pass-Through,
+  GUI: create/150%/set_parent/adjust_size/set_size/frei skalierbar/Eckgriff/Host-Resize inkl. "Host lehnt ab").
+  Die 4 urspruenglichen FAILs geklaert:
+  * "Host lehnt ab" = UMWELT: SetCursorPos wurde am Xephyr-Rand (1100x760) geclamped -> Delta falsch.
+    Auf :98 (1680x1050) gruen, kein Plugin-Fix needed. Fuer Wine-Fenstertests immer >=1600x1000 fahren!
+  * "Fenster zerstoert / kein Fenster uebrig / DLL entladen" = VERALTETE Erwartungen im Upstream-Test
+    (tests/test_clap.cpp, Block #ifdef _WIN32 war unter Windows nie gelaufen). Hartes Teardown-Design
+    (CRASH_ANALYSE.md FIX #2) laesst Kindfenster bewusst als inaktiven Zombie beim Host und pinnt die DLL.
+    => Erwartungen im WORKING TREE umgeschrieben (Zombie bleibt, DestroyWindow(top) raumt, "DLL gepinnt (gewollt)")
+    noch NICHT neu gebaut/ausgefuehrt.
+- GDI+-"Merkschablone"-Bug (Session 8/9, genericTypographic/GenericSansSerif): NICHT zurueck!
+  Nachgewiesen: GdiplusStartup genau einmal (magic static, platform_win.cpp ~65), ~Gdi() OHNE GdiplusShutdown (~81).
+  test_teardown.exe Szenarien 1-9 alle "durchgelaufen", je "DLL entladen=0 (0=gepinnt und gewollt)".
+  Szenario 9 = exakt der alte Crash-Pfad (Schliessen/erneut Oeffnen -> Re-Attach -> erster WM_PAINT): gruen.
+- host_win.exe: 39/40 ok (inkl. Drag rein/raus, 60 Fenster, Zombie, Pinning).
+  1 FAIL "Dateiname": URSACHE = Test nicht idempotent! Vorlaufender Run speicherte Standard.akkordfinder
+  (%APPDATA%/Akkordfinder) mit lang=1; naechster Run startet englisch -> Drag-file "MIDI-Clip Chords.mid"
+  statt "... Akkorde.mid". (Kein Plugin-Fehler.) Diagnostics in host_win.cpp bereits eingebaut
+  (to_string8 + tatsächlicher Pfad im FAIL). FIX noch offen: zur Testlaufzeit Standard.akkordfinder
+  vor dem Plugin-Load loeschen ODER Erwartung sprachabhaengig (state()->settings().lang ? "Chords" : "Akkorde").
+
+Uncommittet (Arbeitsverzeichnis): tests/test_clap.cpp (neue Teardown-Erwartungen), tests/host_win.cpp
+(Diagnostik: to_string8), .gitignore (+ /w*.bmp für host_win-Screenshots). wine-Prefix-Artefakte unter build/ sind ignored.
+
+NAECHSTER SCHRITT (Session 11 fertig, dann 12):
+1. test_clap_win.exe neu bauen (Befehl weiter oben) und mit DISPLAY=:98 ausfuehren -> alles gruen erwarten.
+2. host_win.cpp idempotent machen (Punkt oben), neu bauen, mit DISPLAY=:98 -> "alles bestanden" (40/40).
+3. Committen: clap-win + .gitignore + beide Testdateien (1 Commit). Doku-Updates:
+   CRASH_ANALYSE.md ("7 Szenarien" -> 9; Wine-Befehle: Xephyr >=1600x1000, DISPLAY=:98),
+   README.md (Windows-CLAP-Zeilen vorhanden, pruefen), windows-crashprotokoll.md, handoff.txt (Session-12-Block).
+4. Push auf origin/main (Fork). DANACH Session 12: Deploy auf echtem Windows (Reaper x64: Instrument +
+   Noten-Effekt installieren, Editor auf/delays=14, Undo/Redo, Project-Wechsel, Drag&Drop rein/raus),
+   danach PR #216 auf upstream/main aktualisieren (rebase, Merge-Check v2.6.1 wie in Session 10).
+Wichtige Wine-Befehle (aus Repo-Root, DISPLAY=:98):
+  wine build/test_clap_win.exe build/clap-win/Akkordfinder.clap
+  wine build/win/host_win.exe "$PWD/build/win/Akkordfinder.vst3/Contents/x86_64-win/Akkordfinder.vst3"
+  wine build/win/test_teardown.exe <1..9> "$PWD/build/win/Akkordfinder.vst3/Contents/x86_64-win/Akkordfinder.vst3"
+
+== SESSION 11 ENDE (committet) – Windows/CLAP unter Wine alles gruen ==
+- tests/test_clap.cpp: Teardown-Erwartungen im #ifdef _WIN32-Block an das
+  gehaertete Design (CRASH_ANALYSE.md FIX #2) angepasst: nach hide/destroy bleibt
+  das Kindfenster als Zombie beim Host (IsWindow==wahr), get_size liefert falsch;
+  erneut oeffnen + neues Kindfenster + DestroyWindow(top) raeumt beide Zombies;
+  FreeLibrary laesst die DLL gepinnt ('DLL gepinnt (gewollt)').
+  Beim Erstbau traten zwei eigene Bugfixes noetig: fehlende schliessende Klammer
+  des Win-Blocks + hide/destroy vor dem 'View nach destroy zu'-Check vergessen.
+- NEUER Wine-Bau fuer test_clap_win.exe (Befehl jetzt in CRASH_ANALYSE.md
+  Build-Befehle): zig x86_64-windows-gnu + -Iclap/include, nur model/song/
+  chords/edits dazu. Ergebnis: ALLES bestanden (DISPLAY=:98, Xephyr 1680x1050).
+- tests/host_win.cpp IDEMPOTENT gemacht: loescht beim Start
+  %APPDATA%\Akkordfinder\Standard.akkordfinder (DeleteFileW) - der Vorlauf
+  speicherte dort Sprache englisch und liess den 'Dateiname'-Check des Folgelaufs
+  scheitern. Zusaetzlich Diagnostik: to_string8 zeigt im FAIL-Fall den echten
+  Pfad. Zwei Laeufe direkt hintereinander: je 'alles bestanden', 0 FAIL.
+- test_teardown.exe Szenarien 1..9 neu gefahren: alle 'durchgelaufen',
+  'DLL entladen=0 (0=gepinnt und gewollt)'.
+- WICHTIG FUER WINE-FENSTERTESTS: Xephyr >= 1600x1000 (auf :98 already 1680x1050);
+  bei 1100x760 (:99) klemmt SetCursorPos am Rand -> Eckgriff/'Host lehnt ab'
+  liefern falsche FAILs. Wechsle nie auf :10 (Live-Session)!
+- Doku: CRASH_ANALYSE.md Build-Befehle erweitert (test_clap_win.exe, Wine jetzt
+  aus Repo-Root mit DISPLAY=:98 + Aufloesungs-Hinweis, Szenarien 1..9) und
+  Test-Wiederholungs-Hinweis auf Eigenloeschung umgestellt. README braucht keine
+  Aenderung (Windows-CLAP-Zeilen vorhanden; echtes Windows-Deployment folgt in
+  Session 12).
+- Commit-Inhalt dieser Session: tests/test_clap.cpp, tests/host_win.cpp,
+  .gitignore (+/w*.bmp fuer host_win-Screenshots), CRASH_ANALYSE.md, handoff.txt.
+
+== WEITERE BENUTZER-NAECHSTE SCHRITTE (Session 12: echtes Windows) ==
+1. Auf dem Windows-Rechner: build/win/Akkordfinder.vst3 (Bundle) nach
+   C:\Program Files\VstPlugins bzw. Reapers VST3-Pfad, und
+   build/clap-win/Akkordfinder.clap nach C:\Program Files\Common Files\CLAP.
+2. Reaper x64 beide Varianten testen (VST3 ist bereits bestaetigt, CLAP NEU):
+   Instrument laden + Noten-Effekt 'Akkordfinder MIDI' davor, Editor auf/zu,
+   delays=14, Undo/Redo, Tab-/Projekt-Wechsel MIT offenem Plugin-Fenster
+   (damals die Crash-Sequenz), Drag&Drop rein/raus, Fenster mehrfach oeffnen.
+3. Bei Crash: Dumps/wiegenbuch wie in windows-crashprotokoll.md sammeln
+   (PDB: build/clap-win/Akkordfinder.pdb bzw. build/win/Akkordfinder.pdb).
+4. Danach: PR #216 auf upstream/main aktualisieren (rebase, Merge-Check v2.6.1
+   wie in Session 10).
+Wichtige Wein-Befehle (Repo-Root, DISPLAY=:98, Xephyr 1680x1050 laeuft schon):
+  wine build/test_clap_win.exe build/clap-win/Akkordfinder.clap
+  wine build/win/host_win.exe "$PWD/build/win/Akkordfinder.vst3/Contents/x86_64-win/Akkordfinder.vst3"
+  wine build/win/test_teardown.exe <1..9> "$PWD/build/win/Akkordfinder.vst3/Contents/x86_64-win/Akkordfinder.vst3"
