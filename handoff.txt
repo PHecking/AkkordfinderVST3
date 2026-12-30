@@ -694,7 +694,7 @@ Wichtige Wine-Befehle (aus Repo-Root, DISPLAY=:98):
   wine build/win/host_win.exe "$PWD/build/win/Akkordfinder.vst3/Contents/x86_64-win/Akkordfinder.vst3"
   wine build/win/test_teardown.exe <1..9> "$PWD/build/win/Akkordfinder.vst3/Contents/x86_64-win/Akkordfinder.vst3"
 
-== SESSION 11 ENDE (committet) – Windows/CLAP unter Wine alles gruen ==
+== SESSION 11 ENDE (committet: 447dc36, gepusht auf origin/main) – Windows/CLAP unter Wine alles gruen ==
 - tests/test_clap.cpp: Teardown-Erwartungen im #ifdef _WIN32-Block an das
   gehaertete Design (CRASH_ANALYSE.md FIX #2) angepasst: nach hide/destroy bleibt
   das Kindfenster als Zombie beim Host (IsWindow==wahr), get_size liefert falsch;
