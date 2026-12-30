@@ -1,9 +1,8 @@
 HANDOFF: Linux-VST3-Version des Akkordfinders
 ==============================================
-NEUESTER STAND: Session 12 (Windows-Deploy ABGESCHLOSSEN: NUTZER bestaetigt
-VST3 UND CLAP auf echtem Windows, "crasht nicht" - alte Crash-Sequenz sauber).
-Details im Block '== SESSION 12 UPDATE ==' ganz unten. Gewuenschter naechster
-Schritt: PR #216 auf upstream/main (v2.6.1) aktualisieren - siehe dort.
+NEUESTER STAND: Session 13 (PR EROEFFNET: https://github.com/PHecking/AkkordfinderVST3/pull/1
+- 32 Commits, Fast-Forward, Doku-Dateien laut Nutzer MIT im PR).
+Details im Block '== SESSION 13: PR EROEFFNET ==' ganz unten.
 Der Rest der Datei ist Chronik (aeltere Sessions, unten juenger als oben? NEIN -
 Chronik steht oben aelter, neue Absaetze werden am ENDE angehaengt).
 --- Archivierte Balken (Historie): ---
@@ -753,8 +752,15 @@ README (beide Sprachhaelften) angepasst: Windows laeuft "als VST3 wie als CLAP".
 Drag&Drop rein/raus unter Windows, delays=14, Undo/Redo wurden nicht ausdruecklich
 einzeln bestaetigt, kamen aber auch nie als Problem zurueck.
 
-== GEWUENSCHTER NAECHSTER SCHRITT (Session 13): PR #216 aktualisieren ==
-Rebase von main auf upstream/main (v2.6.1, d81f450) wie in Session 10, dann
-PR #216 erneuern. Die Merge-Konflikte von Session 10 (build.sh, README) sind
-bereits geloest; neue Konfliktquellen sind unwahrscheinlich (seitdem nur
-Test-/Doku-/handoff-Aenderungen).
+== SESSION 13: PR EROEFFNET ==
+PR existiert jetzt: https://github.com/PHecking/AkkordfinderVST3/pull/1
+(head millerlight:main -> base main, 32 Commits voraus / 0 zurueck = sauberer
+Fast-Forward, keine Konflikte). Die "PR #216" in alter Doku war eine erdachte
+Nummer - real gab es vorher UBERHAUPT keinen PR im Upstream (gh pr list state=all
+war leer). PR-Body faellt Linux-Port (VST3+CLAP, Xdnd beide Richtungen, Dialoge),
+Windows-Crash-Kette (FIX #1/#2/#3, Root Cause GDI+-UAF, Nutzer: "crasht nicht")
+und Wine-Test-Haertung. Doku-Dateien (handoff.txt, CRASH_ANALYSE.md,
+crashanalysis/) sind laut Nutzer ausdruecklich MIT im PR.
+Naechste moegliche Schritte: Auf Feedback von PHecking warten; ggf. GitHub-Actions-
+Builds beobachten; main mit Upstream-aenderungen aktuell halten (fetch upstream,
+merge, neu testen).
