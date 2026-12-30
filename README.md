@@ -75,9 +75,11 @@ xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/CLAP/Akkordfinder.clap
 ```sh
 mkdir -p ~/.vst3
 rsync -a --delete build/linux/Akkordfinder.vst3 ~/.vst3/
+mkdir -p ~/.clap   # CLAP variant: ./build.sh clap-linux
+cp build/clap-linux/Akkordfinder.clap ~/.clap/
 ```
 
-Then rescan the plug-ins in the DAW. Requirements: an X11 session (Xorg or XWayland); file dialogs (Tk, zenity or kdialog) and drag & drop via Xdnd (MIDI files in and out) work there, as verified under Reaper. Wayland without XWayland is not yet supported.
+Then rescan the plug-ins in the DAW. Requirements: an X11 session (Xorg or XWayland); file dialogs (Tk, zenity or kdialog) and drag & drop via Xdnd (MIDI files in and out) work there, as verified under Reaper. The Linux CLAP has the same editor, but has not been tested in a DAW yet. Wayland without XWayland is not yet supported.
 
 The plugin appears in the DAW as an instrument, the Audio Unit and CLAP versions also as a MIDI effect named “Akkordfinder MIDI”. The interface starts in German; it can be switched to English under “Einstellungen” → “Sprache”. Note names are switched separately under “Note names”.
 
@@ -108,6 +110,7 @@ The plugin appears in the DAW as an instrument, the Audio Unit and CLAP versions
 ./build.sh linux    # VST3 for this machine's architecture in build/linux (needs libx11-dev, libcairo2-dev)
 ./build.sh clap-mac # CLAP for macOS in build/clap-mac
 ./build.sh clap-win # CLAP for Windows in build/clap-win
+./build.sh clap-linux # CLAP for Linux in build/clap-linux (single file, needs libx11-dev, libcairo2-dev)
 ```
 
 The script downloads the Steinberg VST3 SDK and the CLAP headers if needed. Requirements are listed at the top of the file. The packages so far were built on Linux; building directly on a Mac is intended but not yet tested.
@@ -208,9 +211,11 @@ xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/CLAP/Akkordfinder.clap
 ```sh
 mkdir -p ~/.vst3
 rsync -a --delete build/linux/Akkordfinder.vst3 ~/.vst3/
+mkdir -p ~/.clap   # CLAP-Variante: ./build.sh clap-linux
+cp build/clap-linux/Akkordfinder.clap ~/.clap/
 ```
 
-Anschließend in der DAW die Plug-ins neu einlesen. Vorausgesetzt wird eine X11-Sitzung (Xorg oder XWayland); Datei-Dialoge (Tk, zenity oder kdialog) und Drag & Drop über Xdnd (MIDI-Dateien rein und raus) funktionieren dort, unter Reaper getestet. Wayland ohne XWayland wird noch nicht unterstützt.
+Anschließend in der DAW die Plug-ins neu einlesen. Vorausgesetzt wird eine X11-Sitzung (Xorg oder XWayland); Datei-Dialoge (Tk, zenity oder kdialog) und Drag & Drop über Xdnd (MIDI-Dateien rein und raus) funktionieren dort, unter Reaper getestet. Die CLAP-Version für Linux hat denselben Editor, ist aber noch nicht in einer DAW getestet. Wayland ohne XWayland wird noch nicht unterstützt.
 
 Das Plugin erscheint in der DAW als Instrument, als Audio Unit und CLAP zusätzlich als MIDI-Effekt „Akkordfinder MIDI“.
 
@@ -241,6 +246,7 @@ Das Plugin erscheint in der DAW als Instrument, als Audio Unit und CLAP zusätzl
 ./build.sh linux    # VST3 für die Architektur dieses Rechners nach build/linux (libx11-dev, libcairo2-dev)
 ./build.sh clap-mac # CLAP für macOS nach build/clap-mac
 ./build.sh clap-win # CLAP für Windows nach build/clap-win
+./build.sh clap-linux # CLAP für Linux nach build/clap-linux (Einzeldatei, libx11-dev, libcairo2-dev)
 ```
 
 Das Skript lädt bei Bedarf das VST3-SDK von Steinberg. Voraussetzungen stehen am Anfang der Datei. Die bisherigen Pakete wurden unter Linux erzeugt; der Build direkt auf einem Mac ist vorgesehen, aber noch nicht getestet.

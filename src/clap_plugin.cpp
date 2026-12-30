@@ -26,6 +26,8 @@ const clap_plugin_descriptor_t kDesc[2] = {
 constexpr const char* kApi = CLAP_WINDOW_API_COCOA; const FIDString kViewType = kPlatformTypeNSView;
 #elif defined(_WIN32)
 constexpr const char* kApi = CLAP_WINDOW_API_WIN32; const FIDString kViewType = kPlatformTypeHWND;
+#elif defined(__linux__)
+constexpr const char* kApi = CLAP_WINDOW_API_X11; const FIDString kViewType = kPlatformTypeX11EmbedWindowID;
 #endif
 
 struct Plugin {
@@ -171,7 +173,6 @@ struct Plugin {
 	void stopped () { chords.reset (); memset (held, 0, sizeof held); memset (pedal, 0, sizeof pedal); }
 
 	// --- Fenster (Hauptthread) ---------------------------------------------
-#if defined(__APPLE__) || defined(_WIN32)
 	struct Frame final : IPlugFrame {
 		Plugin* p = nullptr;
 		tresult PLUGIN_API resizeView (IPlugView* v, ViewRect* r) SMTG_OVERRIDE
@@ -211,7 +212,6 @@ struct Plugin {
 		view = nullptr;
 	}
 	~Plugin () { destroyView (); *back = nullptr; }
-#endif
 };
 
 Plugin& self (const clap_plugin_t* p) { return *static_cast<Plugin*> (p->plugin_data); }
@@ -254,7 +254,6 @@ const clap_plugin_state_t kState = {
 		return self (p).model->loadState (b.data (), b.size ());
 	}};
 
-#if defined(__APPLE__) || defined(_WIN32)
 bool apiOk (const clap_plugin_t*, const char* api, bool floating) { return !floating && api && !strcmp (api, kApi); }
 const clap_plugin_gui_t kGui = {
 	apiOk,
@@ -286,7 +285,6 @@ const clap_plugin_gui_t kGui = {
 	[] (const clap_plugin_t*, const char*) {},
 	[] (const clap_plugin_t* p) { return self (p).view != nullptr; }, // sichtbar, solange das Fenster des Hosts es ist
 	[] (const clap_plugin_t* p) { return self (p).view != nullptr; }};
-#endif
 
 // --- Plugin-Funktionen --------------------------------------------------------
 const clap_plugin_t* create (const clap_plugin_factory_t*, const clap_host_t* host, const char* id)
@@ -315,9 +313,7 @@ const clap_plugin_t* create (const clap_plugin_factory_t*, const clap_host_t* ho
 			if (!strcmp (n, CLAP_EXT_AUDIO_PORTS)) return &kAudio;
 			if (!strcmp (n, CLAP_EXT_NOTE_PORTS)) return &kNotes;
 			if (!strcmp (n, CLAP_EXT_STATE)) return &kState;
-#if defined(__APPLE__) || defined(_WIN32)
 			if (!strcmp (n, CLAP_EXT_GUI)) return &kGui;
-#endif
 			return nullptr;
 		};
 		a.on_main_thread = [] (const clap_plugin_t*) {};

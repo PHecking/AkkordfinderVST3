@@ -580,3 +580,50 @@ Hinweise fuer den Zweig: case-Eintrag 'clap-linux) SRC=(src/{clap_plugin,platfor
 Test: g++ -std=c++17 -O1 -I. -Iclap/include tests/test_clap.cpp src/{model,song,chords,edits}.cpp -ldl -pthread -o build/test_clap && ./build/test_clap build/Akkordfinder.clap
 Reaper: CLAP-Scanpfad; Standard ~/.clap; Installation: mkdir -p ~/.clap && cp build/Akkordfinder.clap ~/.clap/ (aktuell liegt der manuell gebaute Clap in build/Akkordfinder.clap).
 
+
+== Session 10 (ERLEDIGT: clap-linux-Zweig) ==
+- build.sh bekommt Fall 'clap-linux': SRC=(clap_plugin,platform_linux)+gemeinsame Quellen,
+  EXT=clap, Ausgabe EINE Datei build/clap-linux/Akkordfinder.clap (+2 Lizenz-Dateien),
+  Block sitzt VOR dem linux-Bundle-Zweig; g++ -fPIC, Link -lX11 -lcairo.
+- clap_plugin.cpp war vorher Mac/Windows-only (kApi/kViewType + Frame/view/kGui alle in
+  #if defined(__APPLE__)||defined(_WIN32)). ALLE diese Guards entfernt: die View-Mechanik
+  ist plattformunabhaengig (IPlugView). Neu: #elif defined(__linux__) mit
+  kApi=CLAP_WINDOW_API_X11 ("x11"), kViewType=kPlatformTypeX11EmbedWindowID.
+  WICHTIG: platform_linux.cpp meldet in isPlatformTypeSupported NUR X11Embed - passt.
+- NEUER TEST tests/clap_view_linux.cpp (in tests/build_tests.sh ergaenzt): Xephyr-Host wie
+  view_linux, aber ueber das CLAP-Protokoll: clap_entry dlsymen, Factory, Plugin
+  'local.akkordfinder', gui->is_api_supported("x11",false), create, set_parent, show,
+  Screenshot (Farbzaehlung), dann destroy + zweiter create/set_parent/destroy-Zyklus
+  (Teardown-Regression), p->destroy, entry->deinit. ERGEBNIS: zeichnet (Farben=5000,
+  NichtSchwarz=540000/540000), get_size=840x470, beide Zyklen ok.
+  Start: DISPLAY=:99 build/clap_view_linux build/clap-linux/Akkordfinder.clap out.ppm
+- CLAP-Header 1.2.x beachten: gui-Extension heisst set_parent/show (NICHT attach/is_visible),
+  destroy liefert void. (Test zuerst mit attach/is_visible gebaut -> Compilefehler.)
+- printf-Falle: get_size(w,h) WAHR, aber printf("...", g->get_size(...), w, h) wertet
+  Argumente rechts->links aus und zeigt 0x0; get_size-Aufruf vom printf trennen.
+- Getestet nach Umstellung: ./build.sh linux ok, ./build.sh clap-win ok (BRAUCHT
+  build/zigenv: 'source build/zigenv/bin/activate' vor ./build.sh *win, sonst
+  'No module named ziglang'), test_clap gegen clap-linux 'alles bestanden',
+  test_chords 45/45, test_edit ok (Test braucht ui.cpp + -lcairo), view_linux zeichnet,
+  xdnd_push EMPFANG OK.
+- INSTALLIERT: build/clap-linux/Akkordfinder.clap -> ~/.clap/ (Reaper-CLAP-Pfad).
+- README: clap-linux-Zeile in beiden Bauen-Abschnitten + ~/.clap-Installation im
+  Linux-Abschnitt (als 'noch nicht in einer DAW getestet' markiert).
+- NUTZER-PRUEFUNG ausstehend: Reaper (Linux, X11!) -> Options->Plug-ins->CLAP ->
+  Re-scan; Akkordfinder (und 'Akkordfinder MIDI') sollten erscheinen, GUI oeffnen.
+  Hinweis: Reaper-CLAP-Support unter Linux ist experimentell; falls das GUI dort nicht
+  erscheint, ist clap_view_linux der Referenzlauf, um Host- und Plugin-Seite zu trennen.
+
+== GEWUENSCHTER NAECHSTER SCHRITT (Session 11, Nutzer): Windows-Version ==
+- Windows-Zweige EXISTIEREN bereits und bauen nach Session-10-Aendern fehlerfrei:
+  ./build.sh win (VST3-Bundle + PDB) und ./build.sh clap-win (Einzeldatei .clap),
+  jeweils nach 'source build/zigenv/bin/activate' (ziglang-pip-Paket im venv).
+- clap_plugin.cpp ist jetzt plattformneutral; der Windows-Pfad (kApi win32,
+  kPlatformTypeHWND, GDI+-once, ChordOut-Fix, Zombie-Teardown) ist unveraendert aktiv.
+- Was fuer Session 11 sinnvoll waere: (a) Nutzer testet build/clap-win/Akkordfinder.clap
+  in Reaper/Windows (bisher nur VST3 unter Windows bestaetigt), (b) tests/host_win.cpp +
+  test_clap-Fenstertest unter Wine laufen lassen (test_clap hat den GUI-Block nur unter
+  _WIN32: get_preferred_api/is_api_supported/set_size/adjust_size/can_resize),
+  (c) Release-Pakete: es gibt KEIN release.sh im Repo - README beschreibt aber
+  Akkordfinder-Windows.zip/-Windows-CLAP.zip; ein Skript, das build/win + build/clap-win
+  in ZIPs packt, ware die natuerliche Aufgabe.

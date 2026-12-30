@@ -19,4 +19,6 @@ g++ $BASE tests/view_linux.cpp $IIDSRC "$SDK/public.sdk/source/common/pluginview
 g++ $BASE tests/xdnd_sink.cpp -lX11 -o build/xdnd_sink                         # mini Xdnd-Ziel, Exit 0 = URI erhalten
 g++ $BASE tests/xdnd_push.cpp $IIDSRC -ldl -lX11 -pthread -o build/xdnd_push  # spielt dem Plugin einen Dateizug vor (Empfangs-Regression)
 g++ $BASE tests/drag_linux.cpp $IIDSRC -ldl -lX11 -lXtst -pthread -o build/drag_linux  # XTEST-Zug aus dem Plugin zum Sink
-echo "ok: build/host_linux build/view_linux build/xdnd_sink build/xdnd_push build/drag_linux"
+# CLAP-Editor-Ansicht im Xephyr (rauchtestet clap-linux inkl. Teardown-Zyklus):
+g++ $BASE -Iclap/include tests/clap_view_linux.cpp -ldl -lX11 -pthread -o build/clap_view_linux
+echo "ok: build/host_linux build/view_linux build/xdnd_sink build/xdnd_push build/drag_linux build/clap_view_linux"
