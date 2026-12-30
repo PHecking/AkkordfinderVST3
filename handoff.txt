@@ -1,5 +1,143 @@
 HANDOFF: Linux-VST3-Version des Akkordfinders
 ==============================================
+STAND Session 7 ENDE (NUTZER bestaetigt: MIDI-Dateien laden funktioniert)
+--------------------------------------------------------------------------
+NAECHSTER SCHRITT (Nutzer, Session 8): Drag-SENDESEITE - Akkorde aus dem
+Plugin in die DAW ziehen. Ist seit Session 7 NICHT mehr angefasst; UI-Seite
+fertig, Plattform-Seite nur Stub. Ausführliche Bauanleitung unten:
+
+DRAG-SENDESEITE (Stufe 3) - AUSGANGSLAGE UND BAUPLAN
+=====================================================
+Was schon existiert (nicht neu suchen):
+- UI: Zugflaeche drag_ = {w_-256, h_-158, 240, 106} (ui.cpp:50), davon ist der
+  obere Teil dragRect() = {drag_.x, drag_.y, drag_.w, drag_.h-38} (ui.cpp:67;
+  unten sitzt der save_-Knopf). Klick/MausDRUCK nur wenn already hasChords()
+  (ui.cpp:574 press_ = Press::Drag); bewegt man sich >3px, liefert
+  mouseDragged Action::BeginDrag (ui.cpp:595) und setzt press_=None.
+- Plattform: platform_linux.cpp:447 `case Action::BeginDrag: break; // TODO`
+  -> HIER haingt die Sendeseite rein (neue Methode der View-Klasse; der
+  Xdnd-EMPFAENGER ab :452 ist dieselbe Mechanik mit vertauschten Rollen und
+  dient als Referenz).
+- MIDI-Daten: st_.model->midi() = fertige MIDI-File-Bytes (model.h:26,
+  benutzt in SaveFile platform_linux.cpp:418), st_.model->exportName() liefert
+  den Stueck-Namen (model.h:27). writeFile() :79, baseName() :86.
+- Atome sind schon interniert (internXdnd() :453), inkl. aXdndTypeList_ und
+  aTextUriList_. aXdndXfer_ ("_AKF_XDND_XFER") ist ein nur eigener
+  Empfangs-Helfer, fuer die Sendeseite irrelevant.
+
+Xdnd-5-QUELLSEITE (Spektrum: https://www.xdnd.org)
+1. Beim BeginDrag: MIDI in Temporaedatei schreiben, z.B.
+   /tmp/akkordfinder-<exportName()>.mid (writeFile(p, st_.model->midi())).
+   Datei bis XdndFinished erhalten (Reaper koennte spaeter lesen); fruehestens
+   beim naechsten Drag oder im Teardown loeschen. Pfad merken (dragFile_).
+2. XdndTypeList-Property AUF UNSEREM win_ setzen (Atom-Array mit genau einer
+   Typ: aTextUriList_). Mehrere Typen ("application/midi", "audio/midi") sind
+   optionale Zukunftsmusik; Reaper akzeptiert text/uri-list mit .mid-Datei
+   (vermutlich, identischer Weg wie Datei aus dem Manager ins Arrange ziehen -
+   vom NUTZER verifizieren lassen, bevor die Quellseite darauf optimiert wird).
+3. Proxy-Fenster: XCreateWindow auf ROOT an der aktuellen Pointer-Position,
+   override-redirect (ETOverrideRedirectAttribute), ~100x20, mit Cairo-Text
+   "<Stueckname>.mid" (eigener CairoCanvas wie beim Hauptzeichenweg). Property
+   XdndProxy auf win_ zeigen lassen? NEIN - XdndProxy-Property gehoert aufs
+   Proxy-Fenster und zeigt auf win_ (damit Ziel-Events umgeleitet werden
+   koennen; fuer Reaper nicht zwingend noetig, aber korrekt). Proxy erst mappen,
+   wenn der Pointer unser Fenster verlaesst; per XWarpPointer? NEIN, Pointer
+   nicht verfuhrbaren; Proxy per XMoveWindow dem XQueryPointer-Root-Zeiger
+   nachziehen (+12,+12 Offset).
+4. Zeiger-Grab: beim BeginDrag XGrabPointer(win_, False,
+   ButtonReleaseMask|PointerMotionMask, GrabModeAsync, GrabModeAsync, proxy-oder-
+   None cursor) + spaeter XUngrabPointer bei Finished/Leave. GRUND: ohne Grab
+   sehen wir ButtonRelease/Motion ausserhalb von win_ nicht - der ganze Drag
+   laeuft aber ausserhalb! (Der 3px-Trigger in ui.cpp funktioniert nur, weil
+   die ersten Bewegungen noch in win_ passieren.)
+5. Protokoll-Abfolge (wir = Quelle, in pump()/event switch verarbeiten):
+   - Ziel finden: XQueryPointer auf root, dann mit XTranslateCoordinates im
+       Fensterunterbaum heruntersuchen bis zum tiefsten Kind unter dem Zeiger,
+       dann XdndAware-Property an diesem Fenster ODER seinen Eltern (bis root)
+       pruefen (Xdnd-Props liegen meist am Top-Level; XGetWindowProperty im
+       Parent-Aufstieg). Ignoriere win_ selbst (Drop auf uns = abbrechen);
+       XdndProxy-Property des Ziels folgen falls gesetzt.
+     ACHTUNG Bit-Codierung (XdndEnter l[1], Versions-Bits in Position/Drop/
+     Finished): vor dem Codieren im Spez (www.xdnd.org) nachschlagen ODER
+     bit-fuer-bit aus unserem funktionierenden Empfangscode (xdndEnter ab :509)
+     spiegeln - die Bitlage aus dem Kopf zu codieren waer zu riskant.
+     Grundgeruest der Quelle-Nachrichten (l = data.l, window = Ziel):
+     * XdndEnter : l[0]=win_, l[1]=Typen-Codierung (bei 1 Typ: keine
+       XdndTypeList-noetig? laut Spez moeglich: Typ direkt in l[1]),
+       l[2]=XdndVersion (wir sprechen 5, senden Version 1).
+     * Bei jeder Motion (aus dem Pointer-Grab): XdndPosition an Ziel:
+       l[0]=win_, l[1]=Versions-bits (s. Spez), l[2]/l[3]=Root-X/Y,
+       l[4]=Zeit. Antwort des Ziels = XdndStatus: l[1]&1 = akzeptiert,
+       l[2..5]=Zielrechteck (root), l[6]=vorgeschlagene Action. Daraus
+      Willens-Status + Drop-Rechteck fuer Cursor-/Proxy-Darstellung ableiten.
+     * Zielwechsel (Position verlief anderes Xdnd-Aware-Fenster): erst
+       XdndLeave an altes Ziel, dann XdndEnter an neues (derselbe Code wie im
+       Empfaenger, gespiegelt).
+     * ButtonRelease: wenn Ziel akzeptiert: erst XSetSelectionOwner(disp_,
+       aXdndSelection_, win_, zeit) (wir besitzen dann XdndSelection), dann
+       XdndDrop an Ziel: l[0]=win_, l[1]=Versions-bits, l[2]=Zeit.
+       Sonst (kein Ziel): abbrechen (XdndLeave + Proxy destroy + XUngrabPointer).
+     * Nach XdndDrop kommt vom ZIEL eine XConvertSelection-Anfrage (normaler
+       X-Selection-Mechanismus, Target=text/uri-list, Property=Ziel-property,
+       requestor=Zielfenster) auf win_ -> einkommende SelectionRequestEvent
+       beantworten: URI-Liste "file:///tmp/akkordfinder-xxx.mid\r\n" ins
+       requestor-Property schreiben (XA_STRING oder aTextUriList_, 8 bit),
+       SelectionNotify zurueck (selection=aXdndSelection_). Daten < 1MB, INCR
+       nicht noetig. (Der Empfaenger-Code ab :452 zeigt denselben Tanz in
+       umgekehrter Richtung - ideal als Referenz.)
+     * Danach XdndFinished vom Ziel abwarten (Timeout ~3s): l[0]=Ziel,
+       l[1]=akzeptiert, l[2]=Action (aXdndActionCopy_). Dann Proxy unmap/destroy,
+       XUngrabPointer, XdndSelection ownership auf None zuruecksetzen
+       (XSetSelectionOwner(..., None, time)), dragFile_ zum Loeschen merken.
+     * XdndLeave vom Ziel (Ziel will nicht mehr) oder ButtonRelease ohne
+       Ziel: sauber abbrechen wie oben.
+   - Zeitstempel: aus dem letzten Grab-/Release-Event nehmen.
+6. Event-Schleife: all diese ClientMessages laufen bei uns durch dieselbe
+   pump()/action()-Maschine; XFlush nach jedem Senden nicht vergessen,
+   XSync NICHT (koennte blockieren falls das Ziel traegt).
+7. Reaper-Verhalten (Ziel, live :10 nur vom NUTZER testen, nie automatisch):
+   Reaper-Arrange ist XdndAware; ein .mid-file-URI wird als neues MIDI-Item am
+   Edit-/Cursor-Position eingefuegt (derselbe Weg wie Drop aus dem Dateimanager
+   in Reaper - das funktioniert beim Nutzer bereits als Referenzfall? bitte
+   nachfragen). Falls Reaper XdndDirectSave0 will (Dateiname statt URI), spaeter
+   nachrüsten: Property XdndDirectSave0 (filename) aufs Ziel setzen, Drop
+   abwarten, dann Datei an den vom Ziel genannten Pfad schreiben.
+
+TESTS (nur Xephyr :99, nie live :10)
+A) Mini-Xdnd-EMPFAENGER als Testpartner schreiben (eigener kleiner Test, ähnlich
+   click_linux: Fenster mit XdndAware=5, gibt XdndEnter/Position/Drop aus,
+   antwortet XdndStatus(akzeptiert), schickt XConvertSelection, liest
+   uri-list, loggt sie, antwortet XdndFinished(1,Copy)). Damit ist die
+   Quellseite ohne DAW pruefbar.
+B) Vollautomat in click_linux-artigem Harness: erst MIDI laden (Klickpfad auf
+   main_-Mitte + type_helper, bewaehrt Session 7), damit hasChords() gilt,
+   dann XTEST: ButtonPress in dragRect-Mitte, Motion-Schritte (je 10px, kurz
+   sleepen, damit Events nicht verschmelzen) bis zum Empfaenger-Fenster,
+   ButtonRelease dort -> Empfaenger-loggt uri-list -> Dateiinhalt pruefen
+   (md5 == model->midi()).
+C) Nutzer testet in Reaper (:10): Akkorde geladen, aus dem rosa Zugfeld unten
+   rechts ins Arrange ziehen -> MIDI-Item erscheint.
+
+PITFALLEN
+- hasChords()-Gate: ohne geladene Akkorde loest drag_ gar kein Press::Drag aus
+  -> Test B muss erst laden. dragRect() ist der OBERE Teil von drag_ (der
+  save_-Knopf unten darf beim Drag-Test nicht getroffen werden).
+- Ohne XGrabPointer stirbt der Drag an der Fensterkontur (Release ausserhalb
+  sehen wir nicht!). Das erklaert auch, warum der reine UI-Pfad schon funktioniert,
+  die Plattform aber bisher nichts gemerkt hat ausser dem BeginDrag-Moment.
+- XSendEvent braucht das ZIEL-Fenster als window-Argument und NoEventMask;
+  StructureNotify|... wie im Empfaenger-Code nicht noetig.
+- Root-Koordinaten: XQueryPointer liefert schon root-relative fuer den root;
+  UI-Koordinaten in ui.cpp sindfenster-relativ - fuer den Proxy umrechnen
+  (XTranslateCoordinates win_ -> root).
+- Temporaedatei nicht zu frueh loeschen; Reaper liest teils erst beim
+  Item-Anlegen (sofort), sicherer bis Finished + 10s.
+- XdndEnter-Type-Codierung und Versions-Bits DIREKT im Spez nachschlagen
+  (www.xdnd.org), bevor codiert wird - hier steht nur die Absicht, die
+  Bitlage ist im Kopf nicht verbuergt. Der bestehende Empfangscode
+  (xdndEnter/xdndPosition ab :509) zeigt, wie gute Sender es machen - daran
+  entlang bit-fuer-Bit spiegeln ist der schnellste sichere Weg.
+
 STAND Session 7 Fortschritt (Dateidialog GELÖST, end-to-end getestet)
 ---------------------------------------------------------------
 ZWEI URSPRÜNGLICHE FEHLER des "Datei laden"-Knopfs gefunden und behoben:
