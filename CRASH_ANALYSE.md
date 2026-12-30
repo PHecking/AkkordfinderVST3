@@ -291,3 +291,53 @@ Minidump 0.0.24, Module-Mapping (Offset = RVA ab Modulbasis):
 ### Status
 - HEAD unveraendert; Fundstelle = wndProc, Quelle src/platform_win.cpp.
 - crashanalysis/ im Repo (Skripte + Disassembly), Dumps bleiben gitignore.
+
+---
+
+## Session 4 (neuer Crash in GdiPlus.dll + eigener Minidump-Parser)
+
+### Neuer Dump
+crashdata/reaper.exe.7524.dmp (12.8 MB, Windows 10 build 19041, echte Windows-Umgebung).
+Exception: EXCEPTION_ACCESS_VIOLATION (read) in **GdiPlus.dll+0x78031** – nicht mehr direkt
+in Akkordfinder.vst3. rail: rbx=0x4d4900000808 (kaputter Zeiger), rax=0, rdx=0xffffffff,
+rcx=0x184490@GdiPlus (Datenstruktur), Fault-Adresse = rbx. rbp/rsp ~0x14e7b0/0x14e700.
+Die frueheren 3 Dumps crashen weiterhin in wndProc RVA 0x5c6e/0x5bee (rax = Heap-Zeiger,
+VMT-Load `mov (%rax),%rcx` auf freed object) – bestaetigt Session-3-Befund, Register jetzt
+sauber geparst (9748: rax=0x118e0830 = Fault-Addr, rdx=0x9fc0, rcx=rdata+0xc3490).
+
+### Parser-Status (wichtig!)
+Die Python-Lib `minidump` scheitert an diesen Dumps (PEB-Fehler) UND hat teils falsche
+Struct-Layouts. Neuer eigener Parser **crashanalysis/md4.py** parst alle 4 Dumps korrekt.
+Validierte Layouts (diese Dumps, MS-Writer):
+- Header: StreamCount u32@8, StreamDirectoryRva u32@12 (Version 2B+Impl 2B!).
+- Directory-Eintrag: 12 Bytes (Type u32, DataSize u32, Rva u32).
+- Streams: 3 Thread, 4 Module, 5 MemoryList, 6 Exception, 7 SysInfo, 14 Unloaded, 15 Misc, 16 MemInfo.
+- Exception-Stream: tid u32@0, code u32@8, addr qword@24, npar u32@32, info[15] qwords@40
+  (info[0]=flag, info[1]=Fault-Addr), ThreadContext LDL (size u32, rva u32) @ **160**.
+- ThreadList: count u32@0, Entry 48B; ABER Thread-Context-LDL im ThreadList-Eintrag ist in
+  diesen Dumps Muell -> IMMER Context aus Exception-Stream (LDL@160) nehmen!
+  Stack-Descriptor im Thread-Eintrag: va qword@24 (stimmt hier auch nicht mit rsp ueberein ->
+  fuer Stack-Scan stattdessen MemoryList-Segment nutzen, das rsp enthaelt).
+- CONTEXT_AMD64: rax@0x78 rcx@0x80 rdx@0x88 rbx@0x90 rsp@0x98 rbp@0xa0 rsi@0xa8 rdi@0xb0
+  r8..r15@0xb8..0xf0 rip@0xf8. RVA == Dateioffset in diesen Dumps.
+- MemoryList: count u32@0, Deskriptor 16B: va qword@4, size u32@12, rva u32@16.
+
+### Offene Faden (naechste Session, in dieser Reihenfolge)
+1. md4.py: Stack-Scan fixen – nicht Thread-Stack verwenden, sondern das MemoryList-Segment
+   suchen, das rsp enthaelt, von rsp abwaerts scannen, alle.return addresses in Modulen
+   (reaper.exe!, GdiPlus.dll) ausgeben. Damit Call-Kette GdiPlus+0x78031 -> Re-Attach-Pfad
+   rekonstruieren. (Der 7524-Stack enthaelt laut altem Scan KEINE Akkordfinder-Rueck Adresse,
+   d.h. Crash laeuft vermutlich NACH Teardown aus Reaper/SWELL-eigenem GDI+-Code ODER plugin
+   ruft GDI+ mit gelöschtem Objekt auf.)
+2. src/platform_win.cpp ansehen: Reihenfolge GdiplusStartup/GdiplusShutdown,Lifetime der
+   Gdi+-Objekte (FontFamily/Graphics/Image in struct Gdi) vs. Fenster-Zerstoerung
+   (WM_DESTROY/WM_NCDESTROY) und vs. unload. Hypothese: GDI+-Objekte werden freigegeben,
+   spaeter/gleichzeitig laeuft noch WM_PAINT oder Reaper zeichnet weiter -> use-after-free.
+3. ViewState offsets: 0x438 (std::function changed?), 0x1c0, 0x830, 0x838 aus struct mappen.
+4. Fix-Kandidaten: (a) alter HWND GWLP_USERDATA vor DestroyWindow(null) setzen;
+   (b) GdiplusShutdown erst NACH letztem Fenster; (c) WM_PAINT-Guard gegen totes 'gdi'.
+5. Danach: build.sh win, Test in Reaper.
+
+### Status
+- md4.py funktionsfaehig (alle 4 Dumps: Exception+Registers+Module OK).
+- HEAD: 2c884bc + commit dieser Session (md4.py + Doku).
