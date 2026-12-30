@@ -6,6 +6,8 @@
 
 VST3, Audio Unit and CLAP plugin for chord recognition in MIDI tracks, for Cubase, Logic Pro, Bitwig Studio, REAPER and other DAWs. It reads a MIDI part, determines the chords and outputs them as MIDI.
 
+**Download and updates:** the latest version is available under [Releases](../../releases/latest). An update is installed in the same way as the first [installation](#installation). On macOS, all commands listed there are needed again each time, because macOS blocks every newly downloaded copy.
+
 ![Plugin window](bilder/window-en.png)
 
 ## Features
@@ -79,7 +81,7 @@ The plugin appears in the DAW as an instrument, the Audio Unit and CLAP versions
 
   ![Chord editor](bilder/editor-en.png)
 
-- **Settings:** Background colour, language, note names and contents of the MIDI file. “Save as default” applies to newly loaded instances; everything is saved automatically in the DAW project. “Updates on GitHub” opens the page with the latest version in the browser; the plugin itself does not check for updates.
+- **Settings:** Background colour, language, note names and contents of the MIDI file. “Save as default” applies to newly loaded instances; everything is saved automatically in the DAW project. “Updates on GitHub” opens this page in the browser; the plugin itself does not check for updates.
 
   ![Settings](bilder/settings-en.png)
 
@@ -125,6 +127,8 @@ Uses the VST3 SDK, © Steinberg Media Technologies GmbH, MIT license, and the CL
 ## Deutsch
 
 VST3-, Audio-Unit- und CLAP-Plugin zur Akkorderkennung in MIDI-Spuren, für Cubase, Logic Pro, Bitwig Studio, REAPER und andere DAWs. Es liest einen MIDI-Part ein, ermittelt die Akkorde und gibt sie als MIDI wieder aus.
+
+**Download und Updates:** Die neueste Version steht unter [Releases](../../releases/latest). Ein Update wird genauso installiert wie beim ersten Mal, siehe [Installation](#installation-1). Unter macOS sind dabei jedes Mal alle dort genannten Befehle nötig, weil macOS jede neu heruntergeladene Kopie sperrt.
 
 ![Plugin-Fenster](bilder/fenster.png)
 
@@ -199,7 +203,7 @@ Das Plugin erscheint in der DAW als Instrument, als Audio Unit und CLAP zusätzl
 
   ![Akkord-Editor](bilder/editor.png)
 
-- **Einstellungen:** Farbhintergrund, Sprache, Notennamen und Inhalt der MIDI-Datei. „Als Standard speichern“ gilt für neu geladene Instanzen, im DAW-Projekt wird alles automatisch gesichert. „Updates auf GitHub“ öffnet die Seite mit der neuesten Version im Browser; das Plugin sucht nicht selbst nach Updates.
+- **Einstellungen:** Farbhintergrund, Sprache, Notennamen und Inhalt der MIDI-Datei. „Als Standard speichern“ gilt für neu geladene Instanzen, im DAW-Projekt wird alles automatisch gesichert. „Updates auf GitHub“ öffnet diese Seite im Browser; das Plugin sucht nicht selbst nach Updates.
 
   ![Einstellungen](bilder/einstellungen.png)
 

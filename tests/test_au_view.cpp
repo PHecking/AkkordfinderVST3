@@ -101,7 +101,7 @@ int main ()
 	msg (view, "mouseDown:", e); screen = {600, 450}; msg (view, "mouseDragged:", e); msg (view, "mouseUp:", e); ck ("Eckgriff vergroessert alles", same (1000, 610) && win->size.width == 1000 && win->size.height == 610);
 	static std::string opened; Class ws = cl ("NSWorkspace", "NSObject"); M (ws, "+sharedWorkspace", [] (id c, SEL) { return c; }); M (ws, "+openURL:", [] (id, SEL, id u) { opened = u->text; return true; });
 	objc_getClass ("NSURL")->m["+URLWithString:"] = objc_getClass ("NSURL")->m["+fileURLWithPath:"]; msg (box, "setFrameSize:", CGSize {840, 470});
-	auto click = [&] (double x, double y) { at = {x, y}; msg (view, "mouseDown:", e); msg (view, "mouseUp:", e); }; click (550, 28); click (740, 250); ck ("Update-Link oeffnet die GitHub-Seite", opened == "https://github.com/PHecking/AkkordfinderVST3/releases/latest");
+	auto click = [&] (double x, double y) { at = {x, y}; msg (view, "mouseDown:", e); msg (view, "mouseUp:", e); }; click (550, 28); click (740, 250); ck ("Update-Link oeffnet die GitHub-Seite", opened == "https://github.com/PHecking/AkkordfinderVST3");
 	msg (box, "setFrameSize:", CGSize {1000, 610});
 	msg (box, "removeFromSuperview"); drain (); ck ("Fenster abgebaut", views == 1); rel (win); ck ("nichts uebrig", views == 0);
 	{ id b1 = make (), b2 = make (); ck ("zwei Fenster", b1 && b2 && b1 != b2 && views == 4 && b1->size.width == 1000); drain (); ck ("beide abgebaut", views == 0); }
