@@ -739,3 +739,13 @@ Wichtige Wein-Befehle (Repo-Root, DISPLAY=:98, Xephyr 1680x1050 laeuft schon):
   wine build/test_clap_win.exe build/clap-win/Akkordfinder.clap
   wine build/win/host_win.exe "$PWD/build/win/Akkordfinder.vst3/Contents/x86_64-win/Akkordfinder.vst3"
   wine build/win/test_teardown.exe <1..9> "$PWD/build/win/Akkordfinder.vst3/Contents/x86_64-win/Akkordfinder.vst3"
+
+== SESSION 12 UPDATE (NUTZER-BESTAETIGUNG, echtes Windows) ==
+Nutzer meldet: "sowohl clap, als auch vst3 laeuft unter windows".
+Damit sind beide Windows-Varianten (build/win/Akkordfinder.vst3 und
+build/clap-win/Akkordfinder.clap) auf echtem Windows in der DAW bestaetigt.
+README (beide Sprachhaelften) angepasst: Windows laeuft "als VST3 wie als CLAP".
+Rest-Checkliste (nicht ausdruecklich gemeldet, bei naechster Gelegenheit erfragen):
+Tab-/Projekt-Wechsel mit offenem Plugin-Fenster (die alte Crash-Sequenz),
+Drag&Drop rein/raus, delays=14, Undo/Redo. Falls alles unauffaellig:
+PR #216 auf upstream/main aktualisieren (rebase, Merge-Check v2.6.1 wie Session 10).

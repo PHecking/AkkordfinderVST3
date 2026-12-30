@@ -30,7 +30,7 @@ VST3, Audio Unit and CLAP plugin for chord recognition in MIDI tracks, for Cubas
 | Windows | Windows 10 and 11, 64-bit |
 | Linux | 64-bit, X11 desktop (tested under xrdp; no release package yet, build from source) |
 
-The VST3 version is in use in Cubase on Apple Silicon, the Audio Unit has been tested in Logic Pro. The CLAP version loads in REAPER and passes clap-validator. The Windows version has been tested and runs. The version for Intel Macs has seen little testing so far. The Linux version is new: it loads in REAPER on X11 desktops, dialogs and drag & drop work there, for VST3 as well as CLAP. The plugins are not signed with a developer certificate or notarized.
+The VST3 version is in use in Cubase on Apple Silicon, the Audio Unit has been tested in Logic Pro. The CLAP version loads in REAPER and passes clap-validator. The Windows versions run, VST3 as well as CLAP, tested in REAPER. The version for Intel Macs has seen little testing so far. The Linux version is new: it loads in REAPER on X11 desktops, dialogs and drag & drop work there, for VST3 as well as CLAP. The plugins are not signed with a developer certificate or notarized.
 
 ## Installation
 
@@ -166,7 +166,7 @@ VST3-, Audio-Unit- und CLAP-Plugin zur Akkorderkennung in MIDI-Spuren, für Cuba
 | Windows | Windows 10 und 11, 64 Bit |
 | Linux | 64 Bit, X11-Desktop (unter xrdp getestet; noch kein Release-Paket, aus Quelltext bauen) |
 
-In Cubase auf Apple Silicon ist die VST3-Version im Einsatz, die Audio Unit ist in Logic Pro getestet. Die CLAP-Version lädt in REAPER und besteht den clap-validator. Die Windows-Version ist als lauffähig getestet. Die Version für Intel-Macs ist bisher wenig erprobt. Die Linux-Version ist neu: sie lädt in REAPER auf X11-Desktops, Dialoge und Drag & Drop funktionieren dort, als VST3 wie als CLAP. Die Plugins sind nicht signiert oder notarisiert.
+In Cubase auf Apple Silicon ist die VST3-Version im Einsatz, die Audio Unit ist in Logic Pro getestet. Die CLAP-Version lädt in REAPER und besteht den clap-validator. Die Windows-Versionen laufen, als VST3 wie als CLAP, getestet in REAPER. Die Version für Intel-Macs ist bisher wenig erprobt. Die Linux-Version ist neu: sie lädt in REAPER auf X11-Desktops, Dialoge und Drag & Drop funktionieren dort, als VST3 wie als CLAP. Die Plugins sind nicht signiert oder notarisiert.
 
 ### Installation
 
