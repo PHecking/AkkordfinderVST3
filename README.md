@@ -30,7 +30,7 @@ VST3, Audio Unit and CLAP plugin for chord recognition in MIDI tracks, for Cubas
 | Windows | Windows 10 and 11, 64-bit |
 | Linux | 64-bit (x86_64), glibc 2.28 or newer, X11 or XWayland |
 
-The VST3 version is in use in Cubase on Apple Silicon, the Audio Unit has been tested in Logic Pro. The CLAP version loads in REAPER and passes clap-validator. The Windows version has been tested and runs. The Linux versions are new and have not yet been tested in a DAW. The version for Intel Macs has seen little testing so far. The plugins are not signed with a developer certificate or notarized.
+The VST3 version is in use in Cubase on Apple Silicon, the Audio Unit has been tested in Logic Pro. The CLAP version loads in REAPER and passes clap-validator. The Windows version has been tested and runs. The Linux CLAP version has been reported as working by a user. The Linux VST3 version is new and has not yet been tested in a DAW. The version for Intel Macs has seen little testing so far. The plugins are not signed with a developer certificate or notarized.
 
 ## Installation
 
@@ -172,7 +172,7 @@ VST3-, Audio-Unit- und CLAP-Plugin zur Akkorderkennung in MIDI-Spuren, für Cuba
 | Windows | Windows 10 und 11, 64 Bit |
 | Linux | 64 Bit (x86_64), ab glibc 2.28, X11 oder XWayland |
 
-In Cubase auf Apple Silicon ist die VST3-Version im Einsatz, die Audio Unit ist in Logic Pro getestet. Die CLAP-Version lädt in REAPER und besteht den clap-validator. Die Windows-Version ist als lauffähig getestet. Die Linux-Versionen sind neu und noch in keiner DAW getestet. Die Version für Intel-Macs ist bisher wenig erprobt. Die Plugins sind nicht signiert oder notarisiert.
+In Cubase auf Apple Silicon ist die VST3-Version im Einsatz, die Audio Unit ist in Logic Pro getestet. Die CLAP-Version lädt in REAPER und besteht den clap-validator. Die Windows-Version ist als lauffähig getestet. Die CLAP-Version für Linux läuft nach Rückmeldung eines Nutzers. Die VST3-Version für Linux ist neu und noch in keiner DAW getestet. Die Version für Intel-Macs ist bisher wenig erprobt. Die Plugins sind nicht signiert oder notarisiert.
 
 ### Installation
 
