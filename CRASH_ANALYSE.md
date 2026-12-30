@@ -2,7 +2,18 @@
 
 ## Crash-Analyse: Reaper-Absturz beim Projekt-Laden/Schließen (VST3, Windows)
 
-## Stand (aktuell: FIX #3 IMPLEMENTIERT – GDI+ einmal pro Modul, nie shutdown; Wine-Tests gruen; Reaper-Gegentest ausstehend)
+## Stand (ENDE: Fall ABGESCHLOSSEN – FIX #3 in Reaper bestaetigt, Nutzer meldet KEIN Craschen mehr)
+Der Nutzer hat den Fix-#3-Build in Reaper getestet (genau die alte Crash-Sequenz: Projekt mit
+Akkordfinder, Tab-Wechsel, Editor-Fenster zu/auf): **crasht nicht mehr.**
+Damit ist die in Session 5 per Minidumps bewiesene Root Cause (GDI+-Static-Use-after-free nach
+`GdiplusShutdown`) durch FIX #3 (GDI+ einmal pro Modul, nie shutdown) beendet. Die gesamte
+Kette war: FIX #1 (Thread-/Teardown-Absicherung) -> FIX #2 (Zombie-Fenster + DLL-Pinning,
+damit .data/Code garantiert erhalten bleibt) -> FIX #3 (GDI+-Lifetime). Die gepinnte DLL
+("entlaedt nicht") ist gewollter Sollstand, kein Bug.
+Aufraeumen optional: crashanalysis/-Skripte und Dumps duerfen bleiben (Dokumentationswert);
+crashdata/ ist gitignore. Mac-Zweig ist von allen Fixes nicht betroffen (nur platform_win.cpp).
+
+## Stand (alt: FIX #3 IMPLEMENTIERT – GDI+ einmal pro Modul, nie shutdown; Wine-Tests gruen; Reaper-Gegentest ausstehend)
 Session 6 hat den in Session 5 empfohlenen Fix umgesetzt:
 1. `src/platform_win.cpp`: `Gdi::token`-Mitglied ersetzt durch Magic-Static-Funktion `Gdi::token()` –
    `GdiplusStartup` laeuft genau einmal pro Modul/Prozess (thread-sicher).
@@ -366,6 +377,16 @@ Validierte Layouts (diese Dumps, MS-Writer):
 ### Status
 - md4.py funktionsfaehig (alle 4 Dumps: Exception+Registers+Module OK).
 - HEAD: 2c884bc + commit dieser Session (md4.py + Doku).
+
+---
+
+## Session 7 (ABSCHLUSS)
+Nutzer-Feedback zum Fix-#3-Build: Plugin-Scan ok, Akkordfinder-Projekt laden/entladen,
+Tab-Wechsel, Editor-Fenster oeffnen/schliessen – **kein Absturz mehr**. Ehemalige
+Crash-Sequenz reproduzierte nicht. Fall abgeschlossen; Historie/Methodik in diesem Dokument
+und unter crashanalysis/ aufbewahrt (Minidump-Parser md4.py, stackscan.py, objdump_view.py,
+pe_map.py – bei Bedarf fuer kinftige Crashes wiederverwendbar, Hinweis auf Memory64List-
+Streams vom Typ 9 ergaenzen, falls kinftige Windows-Versionen nur noch diese schreiben).
 
 ---
 
