@@ -238,3 +238,56 @@ Minidump 0.0.24, Module-Mapping (Offset = RVA ab Modulbasis):
   einen Crash-Pfad).
 - Scripts: /tmp/md1.py (Dump-Kontext, laeuft), /tmp/pdb1.py (MSF-Basis, nutzlos).
 - Dumps: crashdata/*.dmp (in .gitignore).
+
+## Session 3 (Pattern-Match – DURCHGEBROCHEN)
+### Methode (ohne PDB, funktioniert): .pdata + Byte-Pattern + COFF-Symbole
+1. `/tmp`-Skripte jetzt gesichert unter **crashanalysis/** (md3.py, pdata.py, wndproc_dis.txt).
+2. md3.py: minidump-Menü -> Exception-Stream + Thread-Kontexte aller 3 Dumps OK.
+3. pdata.py: PE Data-Dir[3] bei pe+24+112+3*8 (PE32+!), .pdata RVA 0xF6000/Size 0x88C8,
+   12-Byte-Eintraege (BeginRVA, EndRVA, UnwindRVA). Randfall: letzte Entry abschneiden.
+4. Muster: 48 Bytes ab Image-Dateioffset 0x400+(0x5A20-0x1000) in build/win/obj/*.o gesucht
+   -> Fund in **obj/1.o** (1. Uebersetzungseinheit = src/platform_win.cpp), .text-Offset 0x1C40.
+   COFF-Symbol (szopt=0, secoff=20! Long-Name: Stringtab-Offset bei p+4, psym=0xE0E24, nsym=992):
+   `_ZN3akf12_GLOBAL__N_17wndProcEP6HWND__jyx` = **akf::(anonymous)::wndProc(HWND*,UINT,WPARAM,LPARAM)**.
+5. Funktionsgrenze laut .pdata: **RVA 0x5A20–0x64BF** (0xA9F Bytes; wndProc mit grosszuegig
+   inlined: perform/askPath/DrawString-Pfade etc.). Komplettes Disassembly: crashanalysis/wndproc_dis.txt.
+
+### Crashstellen (3 Dumps, alle IN wndProc)
+- rvA +0x5BEE (Dump 9748): liegt NACH `mov 0x438(%rdi),%rax` (0x5BE7); +0x5BEE selbst =
+  `lea 0xbd89b(%rip),%rcx` # 0x1800C3490 (.rdata) – ExceptionAddress zeigt in Instruktion
+  DER LADUNG des Objekt-Zeigers (0x438(%rdi)); Zugriff erfolgt 1 Instruktion frueher/spaeter
+  je nach Praezision -> minidump-Adressen koennen um 1–2 Byte verrutschen (RVA 0x5D0E faellt
+  bei linearer Decode-Mitte in Instruktion 0x5D0D `mov %eax,0x20(%rsp)` – Decode-Desync
+  beachten, Anker = umgebende Muster statt exakte Adresse).
+- RVA +0x5C6E (Dump 20236 rip 0x…005b9f?): `mov (%rax),%rcx` – liest VMT/ersten Wort aus
+  Objekt, rax = muell (freigegeben). Sprung dorthin u.a. von 0x63F9 (`jne 0x5C6E`).
+- RVA +0x5D0E (Dump 12812): Container/Naehe OPENFILENAME-Aufbau (movl $0xcc0020,0x40(%rsp)).
+- Gemeinsames Muster aller 3: EXCEPTION_ACCESS_VIOLATION, READ, Fault-Adresse == rax
+  (Heap-Zeiger, z.B. 0x10790830 – freigegeben/korrupt). rdx konstant 0x9FC0.
+  rdi/r14/rsi zeigen in Dumps teils in .rdata/.text des Plugins (0xC7678, 0xB8A30) –
+  ggf. ASLR-/Basiskorrektur je Dump pruefen (Modulliste des Dumps, nicht Stapel-Schaetzung)!
+
+### Naechste Schritte (Session 4)
+1. Je Dump die AKKORDE Modulliste (Akkordfinder.vst3 Base) aus dem Minidump ziehen
+   (minidump minidump-modules-stream) und RVA NEU berechnen – die rdi/rsi-"in .text"-Werte
+   sind verdaechtig, Base evtl. falsch.
+2. IAT aufloesen: die `call *0x…(%rip)`-Ziele bei 0x1800DE3B8/3C0/3D8/3E8 (in .rdata,
+   RVA 0xDE3B8…) per `objdump -p $V` (Import-Dir, Ordinal/Namen) -> welche API (Gdiplus?,
+   SendMessageW?, MeasureString?) – ordnet die Inline-Blöcke den Quellstellen zu.
+3. `mov 0x438(%rdi),%rax` / `0x1c0(%rdi)` / `0x830/0x838(%rdi)`: Offset-Tabelle ViewState
+   (Member: model, changed(std::function), ui, gdi, self_, requestSize(std::function)…)
+   per sizeof-Rechnung oder Test-Zuweisung in Source mappen. std::function-Member
+   (changed/requestSize) = prime veraechtige: gefixtes Ziel, deren internals gelesen werden.
+4. Hypothese: wndProc laeuft mit `st` aus GetWindowLongPtr(USERDATA); wenn USERDATA je
+   freigegebenen ViewState traf (Warum? Re-Attach-Pfad DestroyWindow + neues attached()
+   UEBERSCHNEIDEN mit alter Fenster-Zerstoerung?), sind alle Member-Lesungen MUELL und der
+   Crash in 0x5C6E = `mov (%rax),%rcx` = Laden der VMT aus freigegebenem std::function.
+   Pruefen: attached() zerstoert altes Fenster, aber GWLP_USERDATA des AELTEREN Fensters
+   zeigt bis WM_NCDESTROY auf denselben ViewState – i.O.; ABER SetWindowLongPtrW in
+   attached() passiert VOR DestroyWindow(old) NICHT – Reihenfolge in attached() lesen!
+5. Wine-Repro: tests/test_teardown.cpp anlegen (Editor oeffnen, Tab wechseln, Fenster
+   schliessen, Re-Attach) – war schon Session 2 als Rueckfall geplant.
+
+### Status
+- HEAD unveraendert; Fundstelle = wndProc, Quelle src/platform_win.cpp.
+- crashanalysis/ im Repo (Skripte + Disassembly), Dumps bleiben gitignore.
