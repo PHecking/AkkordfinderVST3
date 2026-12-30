@@ -8,3 +8,5 @@ __pycache__/
 .DS_Store
 crashdata/
 /w*.bmp
+# Test-Screenshots (view_linux/drag_linux Compare-Images)
+*.ppm
