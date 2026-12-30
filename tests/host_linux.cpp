@@ -24,7 +24,7 @@ struct Ctx : public U::ImplementsNonDestroyable<U::Directly<Linux::IRunLoop>>
 int main (int argc, char** argv)
 {
 	setvbuf (stdout, nullptr, _IONBF, 0);
-	const char* path = argc > 1 ? argv[1] : "~/.vst3/Akkordfinder.vst3/Contents/x86_64-linux/Akkordfinder";
+	const char* path = argc > 1 ? argv[1] : "build/linux/Akkordfinder.vst3/Contents/x86_64-linux/Akkordfinder.so";
 	void* h = dlopen (path, RTLD_NOW);
 	if (!h) { printf ("dlopen FEHLER: %s\n", dlerror ()); return 1; }
 	printf ("dlopen ok\n");

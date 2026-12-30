@@ -1,0 +1,258 @@
+HANDOFF: Linux-VST3-Version des Akkordfinders
+==============================================
+STAND Session 5 (naechste Session hier einsetzen!)
+--------------------------------------------------
+GEMELDET: Reaper erkennt/laedt das Plugin (Scan-Cache zeigt jetzt gesunden
+Eintrag: 'Akkordfinder.vst3=HASH,CRC{UID,...VSTi' - Scan-Problem erledigt),
+ABER: GUI bleibt beim Oeffnen schwarz/haengt. Beim vorherigen Versuch CRASHTE
+nicht nur Reaper, sondern der ganze xrdp-X-Server (Xorg :10 -config
+xrdp/xorg.conf) -> Remote-Desktop tot, Rechner-Neustart noetig.
+
+URSACHEN (zwei, beide behoben in src/platform_linux.cpp):
+1. Xlib-Thread-Race: apply()/onSize() riefen XResizeWindow auf Reapers
+   Main-Thread, waehrend der Event-Thread gleichzeitig XPending/XNextEvent/
+   XFlush auf derselben Display* nutzte. XLockDisplay/XUnlockDisplay sind OHNE
+   vorheriges XInitThreads() nur Noops -> zwei Threads schrieben gleichzeitig
+   in den Verbindungs-Output-Buffer -> Protocol-Muell an den X-Server.
+   Das ist der vermutlichste Kandidat fuer den xrdp-Xorg-Crash (kann gesamten
+   Remote-Desktop mit in den Tod reiessen!).
+   FIX: XInitThreads() per call_once VOR XOpenDisplay; zusaetzlich benutzt jetzt nur
+   noch der Event-Thread Xlib auf unserer Verbindung: Groessenanfragen des
+   Host-Threads werden atomar (pending_, w<<32|h) abgelegt und im Loop
+   abgearbeitet. removed()/Destruktor joinen erst den Thread, dann XDestroy-
+   Aufrufe.
+2. Request-Flut: cairo-xlib sendet JEDE Zeichenoperation als eigenen X-Request;
+   Ui::tick() triggert waehrend Wiedergabe 60 Volldraws/s -> Tausende Requests/s
+   ueber die xrdp-Leitung -> Session-Unbenutzbar/Einfrieren.
+   FIX: kompletter Frame wird in Cairo-Image-Surface (RAM) gezeichnet, pro
+   Frame genau EIN XPutImage + XFlush. Visual/Tiefe vom Parent-Fenster
+   uebernommen. redraw() wahrend unmapped unterdruelt (mapped_-Flag).
+3. Zusaetzlich (koennte "kommt nichts/haengen bleiben" erklaeren): es wurde nie
+   der XEmbed-Handshake gemacht. Neu: _XEMBED_INFO-Property am Kindfenster +
+   _XEMBED/EMBEDDED_NOTIFY-ClientMessage an das Parent nach XMapWindow, plus
+   XSync; ClientMessage-Handler beantwortet XEMBED_REQUEST_FOCUS. Einige Hosts
+   warten auf dieses Protokoll, bevor sie das Plugin-Fenster zeigen.
+
+NEUER TEST (wichtig fuer weitere GUI-Arbeit):
+- tests/view_linux.cpp: oeffnet die echte Plugin-GUI in einem VERSCHACHTELTEN
+  X-Server. NIEMALS in der live-xrdp-Sitzung (:10) testen, sonst droht erneut
+  der Totalabsturz! Ablauf:  Xephyr -screen 1100x760 -ac :99 &   (mit DISPLAY=:10)
+  dann  DISPLAY=:99 build/view_linux <Modul.so> out.ppm
+  (Build-Befehl steht oben in der Datei; braucht SDK-IID-Quellen
+  vstinitiids/commoniids/funknown/coreiids/baseiids/fstring/fdebug/fobject/flock
+  + -ldl -lX11 -pthread; dasselbe gilt jetzt fuer tests/host_linux.cpp -
+  davor fehlten die IIDs im Link.)
+- Ergebnis: GUI zeichnet (Screenshot build/view_screenshot.ppm: UI korrekt),
+  attached/removed zweimal pro Lauf, 5 aufeinanderfolgende Laeufe sauber unter
+  ASan/UBSan, kein einziges Sanitizer-Event. tests/host_linux.cpp laeuft weiter
+  sauber. Plugin liegt aktualisiert in ~/.vst3 (rsync aus build/linux).
+
+NAECHSTE SCHRITTE:
+1. Nutzer-test in Reaper unter xrdp: GUI oeffnen. Sollte Fenster zeigen und die
+   Session fluessig bleiben (nur noch 1 Bulk-Request pro Frame). Falls Reaper
+   trotzdem haengt: Scan-/Console-Ausgabe von Reaper abschreiben lassen
+   (~/.config/REAPER/reaper-install.log / -v starten) und testen, ob Reaper
+   evtl. kPlatformTypeX11EmbedWindowID ablehnt und etwas anderes anfragt
+   (isPlatformTypeSupported im Test-Host ausgeben lassen).
+2. Falls Fenster sichtbar, aber Eingabe tot: XEmbed-Event-Weiterleitung pruefen
+   (einige Hosts senden Eingaben als XEmbed-Nachrichten statt echter X-Events).
+3. Stufe 2 wie bisher: Datei-/Einstellungsdialoge (zenity), Xdnd, ContentScale,
+   README/Release.
+4. Wayland: xrdp-Session ist X11, passt. Falls Nutzer auf Wayland wechselt:
+   Reaper braucht dann XWayland; wl_surface-Zweig waere Option.
+
+STAND Session 4 (erledigt, siehe unten)
+--------------------------------------
+WIRKUNG VON Session-4- FIX 1 (timer.cpp): dlopen laeuft jetzt sauber durch
+(tests/host_linux.cpp mit IRunLoop-Kontext, kompletter Scan-/Teardown-Zyklus,
+sauber unter ASan/UBSan). BUTZ Nutzer meldete nach wie vor Ignore-Liste.
+
+FIX 2 (Ursache Ignore-Liste, NICHT vom Nutzer verifiziert):
+- Reaper's Scan-Cache (~/.config/REAPER/reaper-vstplugins64.ini) zeigte fuer
+  Akkordfinder.vst3 nur den Datei-Hash OHNE Beschreibung -> Scanner findet
+  kein Modul im Bundle. Alle funktionierenden Linux-VST3s auf dem System
+  (Supi, Vital, MT-PowerDrumKit, pure_balancer, /usr/lib/vst3/*) haben im
+  Ordner Contents/x86_64-linux eine Moduldatei MIT Endung (.so ueblich).
+  Unsere hatte KEINE Endung (Irrglaube aus Session 2/3: 'ELF ohne Extension')
+  -> build.sh heftet jetzt Endung .so an: Contents/x86_64-linux/Akkordfinder.so
+- Akkordfinder-Zeile wurde erneut aus reaper-vstplugins64.ini entfernt;
+  Nutzer muss in Reaper 'Re-scan' ausloesen (kopftes Reaper-Starten scannt
+  NICHT automatisch, per strace bestaetigt: keine dlopens beim Start).
+- Wenn es nach Re-scan wieder in der Ignore-Liste landet: Scan-Report in
+  Reaper anzeigen lassen (Preferences -> Plug-ins -> VST -> Report/Scan-Log),
+  Text einsehen ('reported 0 plug-ins' vs. Crashed) und im Naechsten Schritt
+  mit den Hinweisen aus Session 3 Punkt 3 weitermachen.
+- Reaper-Fundstuecke: Ignore-Eintrag = 'Name.vst3=HASH16' ohne Rest; ok =
+  'Name.vst3=HASH,CRC{UIDhex,Beschreibung}'; Eintrag beim Start nur
+  aktualisiert (Hash), ohne echten Scan.
+ERLEDIGT (Scan-Problem in Reaper behoben):
+- URSACHE: build.sh fehlte base/source/timer.cpp in der SDK-Quellenliste.
+  pluginfactory.cpp ruft auf Linux in setHostContext() InjectCreateTimerFunction()
+  aus (definiert in timer.cpp) -> binäre Datei hatte undefiniertes Symbol
+  _ZN9Steinberg25InjectCreateTimerFunctionE... Unter Windows/Mac faellt das nicht
+  auf, aber der Linux-Linker laesst dlopen() hart fehlschlagen -> Reaper meldete
+  0 Effekte und schrieb einen kaputten Cache-Eintrag (nur Dateihash, ohne
+  Beschreibung) in ~/.config/REAPER/reaper-vstplugins64.ini.
+- FIX: build.sh Zeile SDK-Quellen um base/source/timer.cpp ergaenzt; neu gebaut,
+  nach ~/.vst3 kopiert, kaputten Cache-Eintrag 'Akkordfinder.vst3=004F...' aus
+  reaper-vstplugins64.ini entfernt (Reaper war nicht gestartet).
+- NEUER TEST tests/host_linux.cpp: dlopen + ModuleEntry + Factory durchgehen +
+  Component initialize + IEditController/IAudioProcessor abfragen. Laeuft sauber
+  (auch unter ASan/UBSan): countClasses=1, cat='Audio Module Class',
+  sub='Instrument|Tools', initialize ok. Build-Befehl steht als Kommentar oben
+  in der Datei (g++ -fsanitize=address,undefined ... -ldl -pthread).
+- Naechster Schritt fuer den Nutzer: Reaper starten, ggf. Options -> Preferences
+  -> Plug-ins -> VST -> 'Re-scan', dann sollte Akkordfinder unter Instrumenten
+  erscheinen. GUI-Fenster (X11/XEmbed) ist damit noch nicht getestet -> weiter
+  mit Schritt 1 aus Session-2-Liste (schwarzes Fenster? XEmbed-Handshake).
+- Exporte stimmen: GetPluginFactory + ModuleEntry + ModuleExit (nm -D), keine
+  fehlenden Bibliotheken (ldd).
+
+STAND Session 3 (erledigt, siehe oben)
+--------------------------------------
+GEMELDET: Nutzer hat build/linux/Akkordfinder.vst3 nach ~/.vst3 kopiert.
+Reaper (Linux) scannt das Plugin, es taucht aber NICHT in der FX-Auswahl auf.
+Keine weitere Diagnose bisher durchgefuehrt.
+
+Pruefreihenfolge fuer die naechste Session:
+1. Scan-Log: Reaper -> Options -> Preferences -> VST -> "Scan log" / Log-Datei
+   (~/.config/REAPER/ ... 'reaper-scandir.log' o.a.) ansehen: wird
+   Akkordfinder.vst3 gefunden, wie viele Controller gemeldet, Übersprungen?
+2. Factory testen ohne DAW, z.B.kleines Testprogramm, das GetPluginFactory
+   lädt (dlopen) und count()/effect() durchgeht, oder: tests/host_win.cpp
+   als Vorlage fuer tests/host_linux.cpp nehmen.
+3. Vergleiche mit der Windows-Version (die in Reaper funktioniert): identische
+   plugin.cpp -> Ursache wahrscheinlich Linux-spezifisch:
+   - linuxmain.cpp: exportiert neben GetPluginFactory auch ModuleInit/Exit?
+     nm -D zeigt nur GetPluginFactory - Reaper koennte mehr erwarten,
+     pruefen: nm -D gegen ueber Steinbergs linuxmain.cpp Erwartungen.
+   - Subcategory/Class-Info: sorgt dafuer, dass Midi-Plugin (Subtype
+     "Instrument|MIDI"?) in Reaper's Insert-Menue sichtbar ist. Win laeuft,
+     also eher unwahrscheinlich, aber Log zeigt gefundene Subcategories.
+   - Reaper laeuft ggf. unter Wayland/XWayland - aber Scan/Registry
+     unabhaengig von GUI, betrifft nur das Fenster.
+   - Wenn Scan abstuerzt oder 0 Effekte meldet: View wird erst beim Oeffnen
+     erzeugt, aber IPluginBase-Code laeuft schon beim Scan (initialize()).
+4. Wenn sichtbar aber de-/aktiviert-Haekchen fehlt: Reaper 'VST
+   plug-in paths' und "Ignore list" pruefen.
+5. Class-Info (src/plugin.cpp Zeile 144): DEF_CLASS2 mit kVstAudioEffectClass,
+   Subcategory "Instrument|Tools" - identisch zur Windows-Version, die in
+   Reaper funktioniert. Also eher nicht die Ursache; nur pruefen wenn Log
+   "unsupported category" meldet.
+
+STAND (Session 2, Stufenebene 1 FAST FERTIG - Details unten)
+-------------------------------------------------------------
+ERLEDIGT und gebaut:
+- ./build.sh linux funktioniert nativ (g++, -fPIC, -lX11 -lcairo). Ergebnis:
+  build/linux/Akkordfinder.vst3/Contents/x86_64-linux/Akkordfinder (ELF ohne
+  Dateiendung), GetPluginFactory ist exportiert (nm -D geprueft). Pakete:
+  libx11-dev libcairo2-dev.
+- src/platform_linux.cpp (neu, ~260 Zeilen): X11-Kindfenster am XEmbed-Parent
+  (kPlatformTypeX11EmbedWindowID), eigener Event-Thread mit select()+16ms-Tick
+  (Ui::kFps), Cairo-Canvas fuers Interface, Maus (Klick/Drag/Rad Button4-7),
+  Pfeiltasten links/rechts, onSize/checkSizeConstraint/canResize/requestSize.
+- src/model.cpp: defaultsPath hat jetzt __linux__-Zweig ($XDG_CONFIG_HOME bzw.
+  ~/.config/Akkordfinder/Standard.akkordfinder).
+- Fallstricke schon beruecksichtigt: X11-Makros None und Button1..5 kollidieren
+  mit Action::None / Button6+7 (Workarounds im File, nicht 'None' als Case-Label
+  oder Memberzugriff verwenden!), -fPIC Pflicht, XLockDisplay/XUnlockDisplay um
+  alle X-Aufrufe vom UI-/Audio-Thread (Event-Thread ist eigener Thread).
+
+OFFEN (naechste Schritte, in dieser Reihenfolge):
+1. Praxis-Test in einer DAW unter Linux (Reaper, Bitwig, Ardour, Waveform):
+   .vst3 nach ~/.vst3 kopieren. Wenn Fenster schwarz/unsichtbar bleibt: Pruefen,
+   ob das Parent echtes XEmbed verlangt (dann XEMBED_VERSION-Messages senden,
+   z.B. wie Carla/Yabridge) oder ob rein reparenten (aktueller Weg) reicht.
+   Wayland-Hosts brauchen xwayland; kuenftig wl_surface-Zweig (iplugview.h
+   kPlatformTypeWaylandSurfaceID) - offen.
+2. Tests: analog tests/host_win.cpp ein tests/host_linux.cpp mit Xvfb bauen
+   (xvfb-run g++ ... -lX11 -lcairo), View oeffnen, Screenshot vergleichen
+   (render_ui.cpp als Vorlage). Existiert noch nicht.
+3. Action::OpenFile/SaveFile/SaveSettings/LoadSettings sind Platzhalter mit
+   Hinweistext (case in LinuxPlugView::action). Stufe 2: Datei-/Einstellungs-
+   dialoge. Weg A: zenity/kdialog per popen. Weg B: GTK-Dateidialog. Model-API:
+   model->loadSettings()/saveSettings() ohne Pfad nutzt defaultsPath.
+   MIDI-Import/-Export: song.cpp kann MIDI-Dateien lesen/schreiben (siehe
+   platform_win.cpp askPath/loadPath/writeFile als Vorlage, ca. Zeile 235-500).
+4. Action::BeginDrag (MIDI raus per Drag) ist NOP. Stufe 2: Xdnd-Xdnd-5-
+   Protokoll (ClientMessage-Handler ist vorbereitet, case ClientMessage: break).
+   Drag REIN (MIDI-Datei aufs Fenster) ebenfalls Xdnd.
+5. IPlugViewContentScaleSupport ist noch NICHT implementiert (Win-Zweig hat es
+   als Vorbild, WinPlugView::setContentScaleFactor). Unter Linux erst noetig,
+   wenn HiDPI-Hosts (Bitwig 200 %) die View skalieren wollen.
+6. README (Tabellen 'Systeme'/'Bauen' + Installationsabschnitt Linux,
+   ~/.vst3 bzw. /usr/local/lib/vst3) und Release-Zip noch nicht aktualisiert.
+7. Optional: Crossbuild aarch64-linux im win-Stil mit Zig-Zweig.
+
+Urspruenglicher Plan (unveraendert als Referenz)
+------------------------------------------------
+
+Stand: Repo baut derzeit mac (VST3), au (Audio Unit) und win (VST3, per Zig-Crossbuild).
+Gewuenscht: zusaetzliche Linux-VST3-Version ("./build.sh linux" -> build/linux).
+
+Was schon passt (keine Aenderung noetig)
+----------------------------------------
+- Kern ist plattformunabhaengig: plugin.cpp (VST3-Adapter), song/chords/edits/model,
+  und ui.cpp zeichnet ueber das Canvas-Interface (src/ui.h). Es fehlt nur eine
+  Linux-Implementierung von Canvas + createPlugView().
+- Das VST3-SDK unterstuetzt Linux offiziell; Entry-Point ist
+  vst3sdk/public.sdk/source/main/linuxmain.cpp (statt macmain/dllmain).
+  GetPluginFactory wird wie beim Mac exportiert.
+
+Was zu tun ist
+--------------
+1. src/platform_linux.cpp schreiben (Vorbild: platform_win.cpp, 756 Zeilen):
+   - IPlugView via X11: Elternfenster aus isViewType("parent") (XWindowHandle/X11)
+     per XReparentWindow einhaengen; Event-Loop ueber den MainThread Runner des SDK
+     oder eigener Thread mit Polling. Alternatively GTK3, aber X11+Pixman haelt
+     Abhaengigkeiten klein.
+   - Canvas-Backend: Bild im RAM zeichnen (Cairo oder direkt ARGB32-Pixman),
+     per XPutImage/XShmPutImage auf den Screen bringen; fill/stroke/line/circle/
+     text/textWidth/pushClip/popClip aus ui.h abdecken. Fonts: Cairo-Freetype,
+     "DejaVu Sans" als Standard (Windows nutzt GDI+, Mac CoreGraphics).
+   - Eingabe: ButtonPress/Release/Motion/Scroll (Button4/5, SMILEWM-Smooth-Wheel
+     wie unter Linux ueblich) in Ui::mouseDown/.../wheel/magnify uebersetzen.
+   - Drag & Drop: Xdnd-5-Protokoll (MIDI-Dateien rein) und eigener Clipboard-
+     Mechanismus fuer MIDI raus ist optionale Stufe 2; erst ohne DnD bauen.
+   - Dateidialoge (Action::OpenFile/SaveFile): Zenity/kdialog per popen oder
+     GTK-FileChooser; Settings (SaveSettings/LoadSettings) als JSON under
+     $XDG_CONFIG_HOME/akordfinder.
+   - 60-fps-tick() wie in platform_mac/win (Timer).
+2. build.sh um Zweig "linux" erweitern:
+   - SRC=(src/{plugin,platform_linux}.cpp), MAIN=linuxmain, EXT=vst3
+   - Bundle-Layout: build/linux/Akkordfinder.vst3/Contents/x86_64-linux/Akkordfinder
+     (ELF-.so OHNE Dateiendung, chmod 755) + Contents/Resources/LICENSE-VST3-SDK.txt
+   - Nativer Build mit g++/clang++ (-std=c++17 -O2 -fvisibility=hidden,
+     -DRELEASE=1 -DNDEBUG), Linken gegen -lX11 -lcairo (o.a. -lpixman-1);
+     kein Zig, kein rcodesign/codesign am Ende (Zweig ueberspringen).
+   - Crossbuild (aarch64-linux) spaeter optional, genau wie der win-Zweig.
+3. Installationspfad/Daemmerung: keine; Handbuch/README-Tabellen um Linux
+   (Ubuntu 22.04+, Fedora; ~/.vst3 oder /usr/local/lib/vst3) ergaenzen.
+4. Tests: tests/host_win.cpp hat einen Windows-Host-Test; analog
+   tests/host_linux.cpp mit Xvfb (xvfb-run) denkbar, der die PlugView oeffnet
+   und render_ui-artige Screenshots vergleicht. tests/view_none.cpp laeuft
+   bereits ohne Fenster und laeuft unter Linux.
+
+Reihenfolge/Vorschlag
+---------------------
+Stufe 1: ./build.sh linux + platform_linux.cpp (X11/Cairo, ohne DnD und Dialoge,
+          nur anzeigen + Maus/Keyboard)  -> lauffaehig in Reaper/Linux, Bitwig,
+          Ardour, Waveform.
+Stufe 2: Dateidialoge, Settings-Speicherung, Xdnd-Drag&Drop.
+Stufe 3: tests/host_linux.cpp unter Xvfb; README + release.sh/Pakete (.zip).
+
+Hinweise/Fallen
+---------------
+- VST3 erwartet auf Linux die Moduldatei ohne Extension im Ordner
+  x86_64-linux; DAWs scannen ~/.vst3 und /usr/lib/vst3, /usr/local/lib/vst3.
+- MainThread: SDK stellt auf Linux keinen Runner, den muessen wir selbst
+  bereitstellen (siehe vst3sdk/public.sdk/source/main/linuxmain.cpp und
+  IApplication::registerExecution in platform_mac.cpp als Vorbild).
+- Reparenting: bei einigen DAWs (Bitwig) ist das Parent ein XEmbed-Plugsocket;
+  erst XWindowHandle, sonst XSocketHandle/ID behandeln.
+- CRASH_ANALYSE.md beachten: Abmeld Pfad (teardown) ist auf Windows haufige
+  Absturzursache gewesen -> in platform_linux.cpp von Anfang an sauber halten
+  (tests/test_teardown.cpp als Vorlage).
+- Der win-Zweig bleibt der Referenzbau fuer "SDK ohne CMake direkt kompilieren";
+  die in build.sh aufgezaehlten SDK-.cpp-Dateien sind identisch, nur linuxmain.cpp
+  statt dllmain.cpp und andere Linkflags.

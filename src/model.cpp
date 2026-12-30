@@ -153,6 +153,17 @@ std::string defaultsPath (bool create)
 	WideCharToMultiByte (CP_UTF8, 0, p.c_str (), (int)p.size (), &u[0], n, nullptr, nullptr);
 	return u;
 }
+#elif __linux__
+FILE* openUtf8 (const std::string& p, const char* mode) { return fopen (p.c_str (), mode); }
+std::string defaultsPath (bool create)
+{
+	const char* xdg = getenv ("XDG_CONFIG_HOME");
+	std::string p = (xdg && *xdg) ? xdg : (getenv ("HOME") ? std::string (getenv ("HOME")) + "/.config" : std::string ());
+	if (p.empty ()) return {};
+	p += "/Akkordfinder";
+	if (create) mkdir (p.c_str (), 0755);
+	return p + "/Standard.akkordfinder";
+}
 #else
 FILE* openUtf8 (const std::string& p, const char* mode) { return fopen (p.c_str (), mode); }
 std::string defaultsPath (bool create)
