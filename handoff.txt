@@ -1,5 +1,11 @@
 HANDOFF: Linux-VST3-Version des Akkordfinders
 ==============================================
+NEUESTER STAND: Session 10 ENDE (clap-linux fertig, committet 11089ca, gepusht).
+Detail unten bei '== Session 10 =='; gewuenschter naechster Schritt (Windows)
+unten bei '== GEWUENSCHTER NAECHSTER SCHRITT (Session 11) =='.
+Der Rest der Datei ist Chronik (aeltere Sessions, unten juenger als oben? NEIN -
+Chronik steht oben aelter, neue Absaetze werden am ENDE angehaengt).
+--- Archivierte Balken (Historie): ---
 STAND Session 8 ENDE (Drag-SENDESEITE fertig, Xephyr-vollautomatisch belegt
 + vom NUTZER in Reaper bestaetigt: MIDI-Item kommt per Drag an)
 ---------------------------------------------------------------------------
@@ -572,8 +578,7 @@ Hinweise/Fallen
 - Wichtig: clap_plugin.cpp nutzt unser gehaertetes ChordOut (src/chordout.h, reset() atomar/hauptthread-dsafe) - ohne unseren Fix haette CLAP dieselbe Thread-Race wie der Windows-Crash. GDI+-once und Zombie-Teardown in platform_win.cpp bleiben ebenfalls aktiv.
 - Getestet nach Merge: ./build.sh linux OK; test_clap gegen selbstgebauten Linux-CLAP 'alles bestanden'; test_chords 45/45; test_edit ok; Xephyr-Xdnd senden+empfangen OK (ui.cpp-Logo aendert dragRect nicht). Frische .so nach ~/.vst3 geroppt.
 
-== OFFENE AUFGABE (Session 10): build.sh Zweig 'clap-linux' ==
-Existiert noch NICHT (upstream hat nur clap-mac/clap-win). Manueller Build, der laeuft:
+== OFFENE AUFGABE (Session 10): build.sh Zweig 'clap-linux' ==  -> ERLEDIGT in Session 10, siehe unten '== Session 10 =='.
   g++ -std=c++17 -O1 -fPIC -shared -DRELEASE=1 -DNDEBUG -I. -Ivst3sdk -Iclap/include -Wno-deprecated-declarations src/clap_plugin.cpp src/{song,chords,edits,model,ui}.cpp -o build/Akkordfinder.clap
 ( clap/ = Header-Checkout v1.2.9, bereits vorhanden, gitignored; clonbar ueber build.sh-Kopf: git clone --depth 1 --branch 1.2.9 https://github.com/free-audio/clap clap )
 Hinweise fuer den Zweig: case-Eintrag 'clap-linux) SRC=(src/{clap_plugin,platform_linux}.cpp); EXT=clap ;;'; EXT=clap erzeugt bereits FLAGS -I$CLAP/include; Ausgabepfad wie bei clap-win: EINZELDATEI build/clap-linux/Akkordfinder.clap (kein Bundle), therefore vor dem linux-Bundle-Zweig abfangen wie beim win-clap-block. Unklar, ob platform_linux.cpp fuer den Editor-View im CLAP-Pfad eingebunden/vernetzt ist - clap_plugin.cpp compilierte OHNE platform_linux.cpp (View dann offen/fehlend); beim Linux-CLAP mit Editor platform_linux.cpp + X11/Cairo-/libs (-lcairo -lX11) dazunehmen und View-Andockpfad in clap_plugin.cpp pruefen (clap has_extension clap_gui... ?).
@@ -627,3 +632,20 @@ Reaper: CLAP-Scanpfad; Standard ~/.clap; Installation: mkdir -p ~/.clap && cp bu
   (c) Release-Pakete: es gibt KEIN release.sh im Repo - README beschreibt aber
   Akkordfinder-Windows.zip/-Windows-CLAP.zip; ein Skript, das build/win + build/clap-win
   in ZIPs packt, ware die natuerliche Aufgabe.
+
+== SCHNELLSTART Session 11 (kopierbare Befehle) ==
+cd ~/visualcode/AkkordfinderVST3
+source build/zigenv/bin/activate        # NUR noetig fuer build.sh win / clap-win (ziglang)
+./build.sh clap-win                     # -> build/clap-win/Akkordfinder.clap (Einzeldatei, +PDB)
+./build.sh win                          # -> build/win/Akkordfinder.vst3 (Bundle)
+./build.sh linux && ./build.sh clap-linux
+# Regression (Alles green am 11089ca):
+g++ -std=c++17 -O1 -I. tests/test_chords.cpp src/{song,chords,edits,model}.cpp -o build/test_chords && ./build/test_chords
+g++ -std=c++17 -O1 -I. tests/test_edit.cpp src/{ui,song,chords,edits,model}.cpp -lcairo -o build/test_edit && ./build/test_edit
+g++ -std=c++17 -O1 -I. -Iclap/include tests/test_clap.cpp src/{model,song,chords,edits}.cpp -ldl -pthread -o build/test_clap && ./build/test_clap build/clap-linux/Akkordfinder.clap
+bash tests/build_tests.sh               # Xephyr-Tests (view_linux, clap_view_linux, xdnd_*, drag_linux)
+DISPLAY=:99 build/view_linux build/linux/Akkordfinder.vst3/Contents/x86_64-linux/Akkordfinder.so build/view_screenshot.ppm
+DISPLAY=:99 build/clap_view_linux build/clap-linux/Akkordfinder.clap build/clap_view_screenshot.ppm
+Xephyr startet mit: Xephyr -screen 1100x760 -ac :99 &   (DISPLAY der Desktopsession ist :10 - NIE dort testen!)
+# CLAP installiert in: ~/.clap/Akkordfinder.clap   (VST3: ~/.vst3/)
+# Git: main auf Fork origin gepusht bis 11089ca; upstream/main = d81f450 (v2.6.1), keine offenen Merge-Konflikte bekannt.
