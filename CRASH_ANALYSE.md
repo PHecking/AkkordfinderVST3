@@ -2,7 +2,23 @@
 
 ## Crash-Analyse: Reaper-Absturz beim Projekt-Laden/Schließen (VST3, Windows)
 
-## Stand (aktuell: ROOT CAUSE GEFUNDEN – GDI+-Static-Use-after-free; Fix noch NICHT implementiert)
+## Stand (aktuell: FIX #3 IMPLEMENTIERT – GDI+ einmal pro Modul, nie shutdown; Wine-Tests gruen; Reaper-Gegentest ausstehend)
+Session 6 hat den in Session 5 empfohlenen Fix umgesetzt:
+1. `src/platform_win.cpp`: `Gdi::token`-Mitglied ersetzt durch Magic-Static-Funktion `Gdi::token()` –
+   `GdiplusStartup` laeuft genau einmal pro Modul/Prozess (thread-sicher).
+2. `~Gdi()` ruft **kein `GdiplusShutdown`** mehr, gibt nur eigene Objekte frei
+   (fonts/regular/semibold). Begruendung ausfuehrlich im Quelltextkommentar (Dangling der
+   Header-Statiken `StringFormat::genericTypographic` / `FontFamily::GenericSansSerif` im gepinnten .data).
+3. Neuer Wine-Regressionstest `test_teardown.exe 9`: View schliessen + Re-Attach + erzwungener
+   Redraw, 2 Runden. Achtung: **Wine crasht auch mit dem alten Stand NICHT** – Weines GDI+ erhaelt
+   Generic-StringFormats prozessweit, Native-GdiPlus.dll zerstoert sie beim Shutdown. Der Test ist nur
+   ein Ablauf-/Sanity-Check; der Beweis kommt weiterhin aus den 4 echten Windows-Minidumps.
+4. Verifikation nach Fix: alle 9 Teardown-Szenarien Exit 0 (DLL gepinnt = Sollstand),
+   `host_win.exe` „alles bestanden“ (30 Checks, inkl. 60 Fenstern, Zombie, Pinning).
+5. Naechster Schritt: Nutzer laesst den neuen Build in Reaper (Projekt mit Akkordfinder,
+   Tab-Wechsel + Fenster zu/auf – genau die Crash-Sequenz). Fehlt der Crash -> Fall abschliessen.
+
+## Stand (alt: ROOT CAUSE GEFUNDEN – GDI+-Static-Use-after-free; Fix noch NICHT implementiert)
 **Session 5 hat die Dumps fertig ausgewertet. Alle vier Crashes haben eine gemeinsame Ursache:**
 der GDI+-Header-Static `Gdiplus::StringFormat::genericTypographic` lebt in UNSEREM .data und
 zeigt nach `GdiplusShutdown` (in `~Gdi`) auf ein freigegebenes natives Objekt -> naechster Paint
@@ -350,6 +366,22 @@ Validierte Layouts (diese Dumps, MS-Writer):
 ### Status
 - md4.py funktionsfaehig (alle 4 Dumps: Exception+Registers+Module OK).
 - HEAD: 2c884bc + commit dieser Session (md4.py + Doku).
+
+---
+
+## Session 6 (FIX #3 IMPLEMENTIERT + verifiziert)
+1. Fix gem. Session-5-Empfehlung in `src/platform_win.cpp` eingebaut (siehe „Stand aktuell“ oben):
+   GDI+-Token als Magic Static, `~Gdi()` ohne `GdiplusShutdown`, ausfuehrliche Warum-Kommentare.
+2. `tests/test_teardown.cpp` um Szenario 9 erweitert (View zu/auf + `RedrawWindow(RDW_UPDATENOW|RDW_ALLCHILDREN)`,
+   2 Runden – trifft genau den WM_PAINT-Pfad mit `GdiCanvas::fmt {GenericTypographic()}`).
+3. Wine-Gegenprobe (alter Stand per git stash, Szenario 9): **kein Crash unter Wine** – Weines
+   Gdiplus-Shutdown laesst Generic-Formate leben. Reproduktion des native-Crashes ist mit Wine nicht
+   moeglich; Beweislage bleibt Session 5 (4 Dumps, wndProc+0x24E = `mov (%rax),%rcx` vor
+   GdipCloneStringFormat, rdi = .data-Static genericTypographic).
+4. Alles neu gebaut (`./build.sh win` loescht build/win inkl. Test-Exes -> beide kompiliert),
+   Szenarien 1–9 + host_win: alles bestanden, Exit 0.
+5. Build mit PDB unveraendert (`build/win/Akkordfinder.pdb`) – falls Reaper doch nochmal crasht,
+   wie in `windows-crashprotokoll.md` gesammelt symbolisieren.
 
 ---
 

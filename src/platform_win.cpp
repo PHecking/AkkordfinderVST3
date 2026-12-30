@@ -48,21 +48,39 @@ std::string stem (const std::wstring& path)
 
 // --- Zeichnen --------------------------------------------------------------
 struct Gdi { // GDI+ samt Schriften, eine Instanz je geoeffnetem Fenster
-	ULONG_PTR token = 0;
+	// GDI+ wird genau EINMAL pro Modul gestartet und NIE heruntergefahren.
+	// Grund (durch 4 Reaper-Minidumps bestätigter Use-After-Free, siehe CRASH_ANALYSE.md Session 5):
+	// Die GDI+-Header (gdiplusheaders.h/gdipluscolor.h) cachen native GDI+-Objekte in Modul-statischen
+	// Variablen, z.B. StringFormat::genericTypographic (benutzt GdiCanvas::fmt bei JEDEM Paint) und
+	// FontFamily::GenericSansSerif. Diese Statics leben in unserem .data – ruft ~Gdi() GdiplusShutdown
+	// auf, zerstoert GDI+ die nativen Objekte, der Static zeigt aber weiter auf den freigegebenen Block.
+	// Naechstes GdiplusStartup + erster WM_PAINT klonen das dangling-Objekt -> Access Violation
+	// (wndProc+0x24E, mov (%rax),%rcx vor GdipCloneStringFormat).
+	// Da das Modul dauerhaft gepinnt ist (registerClass/attached, FIX #2), bleibt .data erhalten und
+	// ein dauerhaft aktives GDI+ ist gefahrlos; Reaper-eigene Startups bleiben davon ungestoert
+	// (GDI+ zaehlt pro Token).
+	static ULONG_PTR token ()
+	{
+		static ULONG_PTR t = [] { ULONG_PTR x = 0; Gdiplus::GdiplusStartupInput in;
+		                          Gdiplus::GdiplusStartup (&x, &in, nullptr); return x; } (); // Magic-Static: thread-sicher, genau einmal
+		return t;
+	}
 	std::map<std::pair<int, bool>, std::unique_ptr<Gdiplus::Font>> fonts;
 	std::unordered_map<std::string, double> widths;
 	std::unique_ptr<Gdiplus::FontFamily> regular, semibold;
 	bool realSemibold = false;
 	Gdi ()
 	{
-		Gdiplus::GdiplusStartupInput in;
-		Gdiplus::GdiplusStartup (&token, &in, nullptr);
+		token (); // stellt GDI+ sicher (einmalig, siehe oben)
 		regular = std::make_unique<Gdiplus::FontFamily> (L"Segoe UI");
 		if (!regular->IsAvailable ()) regular.reset (Gdiplus::FontFamily::GenericSansSerif ()->Clone ());
 		semibold = std::make_unique<Gdiplus::FontFamily> (L"Segoe UI Semibold");
 		realSemibold = semibold->IsAvailable ();
 	}
-	~Gdi () { fonts.clear (); regular.reset (); semibold.reset (); Gdiplus::GdiplusShutdown (token); }
+	// BEWUSST kein GdiplusShutdown: wuerde die in den Headern statisch gecachten nativen Objekte
+	// (genericTypographic/GenericSansSerif) freigeben, waehrend die Caches in unserem dauerhaft
+	// gepinnten .data weiter auf sie zeigen -> naechster Paint crasht. Nur eigene Objekte freigeben.
+	~Gdi () { fonts.clear (); regular.reset (); semibold.reset (); }
 	Gdiplus::Font& font (double size, bool bold)
 	{
 		auto& f = fonts[{(int)std::lround (size * 10), bold}];

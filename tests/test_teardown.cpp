@@ -8,6 +8,9 @@
 //  6  wie 2, aber mit aktiver Wiedergabe (process laeuft bis kurz vor teardown)
 //  7  Reaper-artig: Audio-Thread laeuft weiter, Hauptthread entlaesst Ansicht + Komponente
 //  8  attached auf Worker-Thread, der ohne Pumpen endet; removed()+release() danach auf dem Hauptthread
+//  9  Fenster/View schliessen und wieder oeffnen (GDI+-Shutdown/Startup-Zyklus): mit GdiplusShutdown
+//     in ~Gdi crashte der erste WM_PAINT nach dem Re-Attach (dangling StringFormat-Static der
+//     GDI+-Header, Root Cause Session 5) – nach FIX #3 (GDI+ nie shudden) darf nichts mehr passieren
 // Hinweis FIX #2: DLL ist bewusst gepinnt (Klasse nie deregistriert + GetModuleHandleExW-Pin).
 // "DLL entladen=0" ist damit in ALLEN Szenarien der erwartete Stand - FreeLibrary-Schlagen ist kein Bug.
 // Erwartet wird vielmehr: nie ein Crash, nie ein Haenger, egal welche Reihenfolge/Threadlage die DAW waehlt.
@@ -109,6 +112,17 @@ int main (int argc, char** argv)
 			  th.join (); }
 			Sleep (50); // Worker ist tot, hat nie eine einzige Nachricht gepumpt; das Fenster haengt jetzt an seinem toten Thread
 			printf ("removed(Hauptthread)=%d\n", v->removed ()); v->release (); v = nullptr;
+			break;
+		}
+		case 9: { // GDI+-Lifetime-Muster: View schliessen, neu oeffnen, Pumpen/Zeichnen – 2 Runden
+			for (int round = 0; round < 2; ++round) {
+				printf ("removed=%d\n", v->removed ()); v->release (); v = nullptr;
+				pump (50);
+				v = ec->createView ("editor"); v->setFrame (&fr);
+				printf ("reattached=%d\n", v->attached (top, "HWND") == kResultTrue);
+				RedrawWindow (top, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW | RDW_ALLCHILDREN); // erzwingt WM_PAINT im Plugin-Fenster
+				pump (200);
+			}
 			break;
 		}
 		case 6:
