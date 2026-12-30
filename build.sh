@@ -4,7 +4,7 @@
 #   ./build.sh au    Audio Unit (AUv2) fuer beide Mac-Architekturen -> build/au
 #   ./build.sh win   64-Bit-Windows (nur unter Linux/macOS mit Zig)  -> build/win
 #   ./build.sh clap-mac, clap-win   dasselbe als CLAP                -> build/clap-mac, build/clap-win
-#   ./build.sh clap-linux   CLAP fuer 64-Bit-Linux (x86_64)          -> build/clap-linux
+#   ./build.sh linux, clap-linux    64-Bit-Linux (x86_64), VST3 und CLAP -> build/linux, build/clap-linux
 # Mac:   braucht die Xcode Command Line Tools (xcode-select --install)
 # Linux: braucht Zig (pip install ziglang); fuer die Mac-Pakete zusaetzlich LLVM (lld, lipo) und rcodesign (RCODESIGN=/pfad)
 # Das VST3-SDK (MIT-Lizenz) wird bei Bedarf geladen oder ueber VST3SDK=/pfad angegeben, ebenso die CLAP-Header (MIT-Lizenz) ueber CLAP=/pfad.
@@ -24,10 +24,11 @@ case $WHAT in
 	mac) SRC=(src/{plugin,platform_mac}.cpp); MAIN=macmain; PLIST=Info.plist; EXT=vst3; EXPORT=(GetPluginFactory bundleEntry bundleExit) ;;
 	au) SRC=(src/{au,au_view,platform_mac}.cpp); PLIST=Info-AU.plist; EXT=component; EXPORT=(AkkordfinderAUFactory) ;;
 	win) SRC=(src/{plugin,platform_win}.cpp); MAIN=dllmain; EXT=vst3 ;;
+	linux) SRC=(src/{plugin,platform_linux}.cpp); MAIN=linuxmain; EXT=vst3; EXPORT=(GetPluginFactory ModuleEntry ModuleExit) ;;
 	clap-mac) SRC=(src/{clap_plugin,platform_mac}.cpp); PLIST=Info-CLAP.plist; EXT=clap; EXPORT=(clap_entry) ;;
 	clap-win) SRC=(src/{clap_plugin,platform_win}.cpp); EXT=clap ;;
-	clap-linux) SRC=(src/{clap_plugin,platform_linux}.cpp); EXT=clap ;;
-	*) echo "Aufruf: ./build.sh mac|au|win|clap-mac|clap-win|clap-linux"; exit 1 ;;
+	clap-linux) SRC=(src/{clap_plugin,platform_linux}.cpp); EXT=clap; EXPORT=(clap_entry) ;;
+	*) echo "Aufruf: ./build.sh mac|au|win|linux|clap-mac|clap-win|clap-linux"; exit 1 ;;
 esac
 SRC+=(src/{song,chords,edits,model,ui}.cpp)
 for f in base/source/{baseiids,fbuffer,fdebug,fobject,fstreamer,fstring,updatehandler}.cpp base/thread/source/flock.cpp \
@@ -36,6 +37,7 @@ for f in base/source/{baseiids,fbuffer,fdebug,fobject,fstreamer,fstring,updateha
 if [ $EXT = vst3 ]; then
 	for f in main/{$MAIN,moduleinit,pluginfactory}.cpp vst/{vstbus,vstcomponentbase,vstinitiids,vstparameters,vstsinglecomponenteffect}.cpp; do SRC+=("$SDK/public.sdk/source/$f"); done
 fi
+[ $WHAT = linux ] && SRC+=("$SDK/base/source/timer.cpp") # braucht nur linuxmain
 export ZIG_GLOBAL_CACHE_DIR=${ZIG_GLOBAL_CACHE_DIR:-$PWD/build/zig}
 B=build/$WHAT; OUT=$B/Akkordfinder.$EXT
 rm -rf $B; mkdir -p $B
@@ -63,18 +65,21 @@ if [[ $WHAT == *win ]]; then
 	echo "Fertig: $PWD/$OUT"; exit
 fi
 
-if [ $WHAT = clap-linux ]; then # braucht libx11-dev und libcairo2-dev
+if [[ $WHAT == *linux ]]; then # braucht libx11-dev und libcairo2-dev
 	mkdir -p $B/include # nur diese beiden, damit keine Header des Systems die von Zig verdecken
 	for h in X11 cairo; do ln -sfn /usr/include/$h $B/include/$h; done
 	# Mit Zig gegen eine alte glibc gebaut, damit das Plugin auch auf aelteren Distributionen laeuft
 	if python3 -c 'import ziglang' 2>/dev/null; then CXX=(python3 -m ziglang c++ -target x86_64-linux-gnu.2.28); else CXX=(g++); fi
 	compile $B/obj "${CXX[@]}" -fPIC -isystem $B/include
-	echo '{ global: clap_entry; local: *; };' > $B/export.map
+	echo "{ global: $(printf '%s; ' "${EXPORT[@]}") local: *; };" > $B/export.map
+	BIN=$OUT; RES=$B
+	if [ $EXT = vst3 ]; then RES=$OUT/Contents/Resources; BIN=$OUT/Contents/x86_64-linux/Akkordfinder.so; mkdir -p $RES $(dirname $BIN); fi
 	LIB=$(dirname "$(g++ -print-file-name=libX11.so)")
 	# nodelete: Zig bindet keinen Code ein, der statische Objekte beim Entladen aufraeumt. Sie werden erst beim
 	# Beenden der DAW freigegeben, bis dahin muss die Datei geladen bleiben.
-	"${CXX[@]}" -shared -s -o $OUT "${OBJ[@]}" "$LIB/libX11.so" "$LIB/libcairo.so" -Wl,-z,nodelete -Wl,--allow-shlib-undefined -Wl,--version-script=$B/export.map
-	cp "$SDK/LICENSE.txt" $B/LICENSE-VST3-SDK.txt; cp "$CLAP/LICENSE" $B/LICENSE-CLAP.txt
+	"${CXX[@]}" -shared -s -o $BIN "${OBJ[@]}" "$LIB/libX11.so" "$LIB/libcairo.so" -Wl,--no-undefined -Wl,-z,nodelete -Wl,--allow-shlib-undefined -Wl,--version-script=$B/export.map
+	cp "$SDK/LICENSE.txt" $RES/LICENSE-VST3-SDK.txt
+	if [ $EXT = clap ]; then cp "$CLAP/LICENSE" $RES/LICENSE-CLAP.txt; fi
 	echo "Fertig: $PWD/$OUT"; exit
 fi
 

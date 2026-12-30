@@ -1,6 +1,10 @@
-// CLAP-Fenster unter Linux: spielt eine DAW mit Zeitgeber und Dateideskriptoren sowie einen Dateimanager (Xdnd) nach.
+// Fenster unter Linux: spielt eine DAW mit Zeitgeber und Dateideskriptoren sowie einen Dateimanager (Xdnd) nach.
 //   xvfb-run test_clap_linux ./Akkordfinder.clap
+// Mit -DAKF_VST3 dasselbe fuer das VST3-Plugin: test_vst3_linux .../x86_64-linux/Akkordfinder.so
 #include "../src/model.h"
+#ifdef AKF_VST3
+#include "vst3_als_clap.h"
+#endif
 #include <X11/Xatom.h>
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
@@ -59,7 +63,13 @@ int main (int argc, char** argv)
 	mainId = std::this_thread::get_id (); char tmp[] = "/tmp/akf-test-XXXXXX"; const std::string T = mkdtemp (tmp); setenv ("HOME", T.c_str (), 1); unsetenv ("XDG_CONFIG_HOME"); setenv ("TMPDIR", T.c_str (), 1); unsetenv ("XDG_CURRENT_DESKTOP");
 	// Nachgebildete Programme: der Dialog gibt aus, was in "antwort" steht, xdg-open schreibt die Adresse mit
 	mkdir ((T + "/bin").c_str (), 0755); std::ofstream (T + "/bin/zenity") << "#!/bin/sh\necho \"$@\" > " << T << "/args\nwhile [ ! -f " << T << "/antwort ]; do sleep 0.02; done\ncat " << T << "/antwort\nrm " << T << "/antwort\n"; std::ofstream (T + "/bin/xdg-open") << "#!/bin/sh\necho \"$1\" > " << T << "/url\n"; chmod ((T + "/bin/zenity").c_str (), 0755); chmod ((T + "/bin/xdg-open").c_str (), 0755); const std::string oldPath = getenv ("PATH"); setenv ("PATH", (T + "/bin:" + oldPath).c_str (), 1);
-	const char* path = argc > 1 ? argv[1] : "./Akkordfinder.clap"; void* lib = dlopen (path, RTLD_NOW | RTLD_LOCAL); if (!lib) { puts (dlerror ()); return 1; } auto* en = (const clap_plugin_entry_t*)dlsym (lib, "clap_entry"); en->init (path); auto* f = (const clap_plugin_factory_t*)en->get_factory (CLAP_PLUGIN_FACTORY_ID);
+	const char* path = argc > 1 ? argv[1] : "./Akkordfinder.clap"; void* lib = dlopen (path, RTLD_NOW | RTLD_LOCAL); if (!lib) { puts (dlerror ()); return 1; } 
+#ifdef AKF_VST3
+	const clap_plugin_entry_t* en = vst3::entry (lib); // dieselben Pruefungen fuer das VST3-Plugin
+#else
+	auto* en = (const clap_plugin_entry_t*)dlsym (lib, "clap_entry");
+#endif
+	 en->init (path); auto* f = (const clap_plugin_factory_t*)en->get_factory (CLAP_PLUGIN_FACTORY_ID);
 	d = XOpenDisplay (nullptr); if (!d) { puts ("kein X-Server"); return 1; } const Window root = DefaultRootWindow (d);
 	top = XCreateSimpleWindow (d, root, 40, 30, 840, 470, 0, 0, 0xff00ff); content = XCreateSimpleWindow (d, top, 0, 0, 840, 470, 0, 0, 0xff00ff); XSelectInput (d, content, KeyPressMask | FocusChangeMask); XMapWindow (d, content); XMapWindow (d, top); XSync (d, False);
 	P = f->create_plugin (f, &host, "local.akkordfinder"); ck ("init", P->init (P)); auto* g = (const clap_plugin_gui_t*)P->get_extension (P, CLAP_EXT_GUI);
