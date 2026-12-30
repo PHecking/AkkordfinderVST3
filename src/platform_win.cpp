@@ -46,22 +46,36 @@ std::string stem (const std::wstring& path)
 }
 
 // --- Zeichnen --------------------------------------------------------------
-struct Gdi { // GDI+ samt Schriften, eine Instanz je geoeffnetem Fenster
-	ULONG_PTR token = 0;
+// GDI+ wird einmal gestartet und nicht mehr beendet. Die GDI+-Header merken sich Objekte wie
+// StringFormat::GenericTypographic() in statischen Variablen; nach GdiplusShutdown() zeigten sie auf
+// freigegebenen Speicher, und das naechste geoeffnete Fenster konnte die DAW abstuerzen lassen.
+// Weil GDI+ weiterlaeuft, muss auch die DLL geladen bleiben: der Aufruf unten erhoeht ihren Zaehler dauerhaft.
+// Ursache gefunden von millerlight, https://github.com/PHecking/AkkordfinderVST3/pull/1
+void startGdiplus ()
+{
+	static const bool once = [] {
+		HMODULE self = nullptr;
+		GetModuleHandleExW (GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, reinterpret_cast<LPCWSTR> (&startGdiplus), &self);
+		ULONG_PTR token = 0;
+		Gdiplus::GdiplusStartupInput in;
+		return Gdiplus::GdiplusStartup (&token, &in, nullptr) == Gdiplus::Ok;
+	} ();
+	(void)once;
+}
+
+struct Gdi { // Schriften, eine Instanz je geoeffnetem Fenster
 	std::map<std::pair<int, bool>, std::unique_ptr<Gdiplus::Font>> fonts;
 	std::unordered_map<std::string, double> widths;
 	std::unique_ptr<Gdiplus::FontFamily> regular, semibold;
 	bool realSemibold = false;
 	Gdi ()
 	{
-		Gdiplus::GdiplusStartupInput in;
-		Gdiplus::GdiplusStartup (&token, &in, nullptr);
+		startGdiplus ();
 		regular = std::make_unique<Gdiplus::FontFamily> (L"Segoe UI");
 		if (!regular->IsAvailable ()) regular.reset (Gdiplus::FontFamily::GenericSansSerif ()->Clone ());
 		semibold = std::make_unique<Gdiplus::FontFamily> (L"Segoe UI Semibold");
 		realSemibold = semibold->IsAvailable ();
 	}
-	~Gdi () { fonts.clear (); regular.reset (); semibold.reset (); Gdiplus::GdiplusShutdown (token); }
 	Gdiplus::Font& font (double size, bool bold)
 	{
 		auto& f = fonts[{(int)std::lround (size * 10), bold}];
@@ -544,7 +558,7 @@ HINSTANCE module ()
 	return m;
 }
 std::wstring className () { wchar_t b[64]; swprintf (b, 64, L"AkkordfinderView_%p", (void*)module ()); return b; }
-int openViews = 0; // Fensterklasse nur, solange Ansichten offen sind: die DLL darf danach entladen werden
+int openViews = 0; // Fensterklasse nur, solange Ansichten offen sind
 
 class WinPlugView : public Steinberg::CPluginView, public Steinberg::IPlugViewContentScaleSupport {
 public:

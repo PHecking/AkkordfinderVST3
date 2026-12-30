@@ -87,6 +87,6 @@ int main (int argc, char** argv)
 	click (550, 28); click (747, 73); shot (h, "w8.bmp"); { auto* m = state (); ck ("Sprache umgeschaltet", std::to_string (m->settings ().lang), "1"); delete m; } click (170, 247); shot (h, "w9.bmp"); { std::wstring d = std::wstring (_wgetenv (L"APPDATA")) + L"\\Akkordfinder\\Standard.akkordfinder"; ck ("Standard gespeichert", GetFileAttributesW (d.c_str ()) != INVALID_FILE_ATTRIBUTES ? "ok" : "?", "ok"); }
 	v->removed (); ck ("Fenster entfernt", IsWindow (h) ? "?" : "ok", "ok"); ck ("mehrfach oeffnen", v->attached (top, "HWND") == kResultTrue ? "ok" : "?", "ok"); pump (); v->removed ();
 	sc = nullptr; ck ("Ansicht freigegeben", std::to_string (v->release ()), "0"); for (int i = 0; i < 30; ++i) { IPlugView* a = ec->createView ("editor"); IPlugView* b = ec->createView ("editor"); a->attached (top, "HWND"); b->attached (top, "HWND"); pump (5); a->removed (); a->release (); pump (5); b->removed (); b->release (); } ck ("60 Fenster geoeffnet", "ok", "ok");
-	ec = nullptr; c->terminate (); c->release (); fac->release (); ((bool (*) ())GetProcAddress (dll, "ExitDll")) (); ck ("DLL entladen", FreeLibrary (dll) && !GetModuleHandleA ("Akkordfinder.vst3") ? "ok" : "?", "ok");
+	ec = nullptr; c->terminate (); c->release (); fac->release (); ((bool (*) ())GetProcAddress (dll, "ExitDll")) (); ck ("DLL bleibt wegen GDI+ geladen", FreeLibrary (dll) && GetModuleHandleA ("Akkordfinder.vst3") ? "ok" : "?", "ok");
 	printf (bad ? "%d Fehler\n" : "alles bestanden\n", bad); return bad;
 }

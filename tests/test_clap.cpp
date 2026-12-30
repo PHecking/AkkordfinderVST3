@@ -96,7 +96,7 @@ int main (int argc, char** argv)
 		dirty = 0; auto click = [&] (int a, int b) { SendMessageW (c, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM (a, b)); SendMessageW (c, WM_LBUTTONUP, 0, MAKELPARAM (a, b)); pump (40); }; click (660, 28); ck ("Aenderung an den Host gemeldet", dirty > 0 && x.save () != st);
 		play = true; beat = 64; for (int k = 0; k < 20; ++k) { x.run (); beat += .1; pump (10); } play = false; x.run (); g->hide (x.p); g->destroy (x.p); ck ("Fenster zerstoert", !IsWindow (c) && !g->get_size (x.p, &w, &h)); ck ("erneut oeffnen", g->create (x.p, "win32", false) && g->set_parent (x.p, &win)); pump (50); // bleibt offen: destroy muss aufraeumen
 	}
-	ck ("kein Fenster uebrig", !GetWindow (top, GW_CHILD)); entry->deinit (); ck ("DLL entladen", FreeLibrary (lib) && !GetModuleHandleA ("Akkordfinder.clap"));
+	ck ("kein Fenster uebrig", !GetWindow (top, GW_CHILD)); entry->deinit (); ck ("DLL bleibt wegen GDI+ geladen", FreeLibrary (lib) && GetModuleHandleA ("Akkordfinder.clap")); ck ("danach erneut ladbar", LoadLibraryA (path) == lib);
 #else
 	entry->deinit (); dlclose (lib);
 #endif
