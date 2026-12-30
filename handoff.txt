@@ -1,7 +1,42 @@
 HANDOFF: Linux-VST3-Version des Akkordfinders
 ==============================================
-STAND Session 6 ABGESCHLOSSEN (naechste Session hier einsetzen!)
-----------------------------------------------------------------
+STAND Session 7 BEGINN (Session 6 abgeschlossen)
+------------------------------------------------
+NUTZER-BESTÄTIGT aus Reaper: Zittern WEG (Resize-Echo-Fix hat gereicht),
+Plugin läuft stabil. Xdnd-Drag&Drop aus dem Dateimanager funktioniert
+WEITER NICHT ( landet weiterhin in Reaper) - ungelöst, Diagnose siehe unten.
+GEWÜNSCHTER NÄCHSTER SCHRITT (Nutzer): MIDI-Datei soll WENIGSTENS über den
+OS-Dateimanager geladen werden können. Das ist seit Session 6 eingebaut:
+Action::OpenFile ruft askPath() auf -> zenity-Dialog (bestätigt installiert:
+zenity 4.0.1; Dialog startet und wartet, Syntaxfehler-frei). PRÜFPfad für den
+Nutzer: Plugin-UI den Button "Öffnen" (oben rechts) klicken -> zenity-Fenster ->
+.mid wählen -> Noten erscheinen. FALLS DAS NICHT PASSIERT:
+- meldet ui-Meldung "Dateidialog folgt..."? -> dann läuft eine ÄLTERE .so in
+  ~/.vst3: rsync -a --delete build/linux/Akkordfinder.vst3 ~/.vst3/ und
+  Reaper neu starten bzw. Re-scan ausloesen (neuer Dateihash).
+- zenity-Fenster geht auf, aber laden schlägt fehl -> "Darin sind keine
+  MIDI-Noten" = Datei wird gelesen, aber song.cpp erkennt keine Noten (Format).
+- popen blockiert während des Dialogs unseren Event-Thread: GUI einfriert für die
+  Dauer, X-Events stauen sich (überlebt). Optional später: fork+exec asynchron.
+
+diagnose-IDEEN falls Xdnd-Drop (Stufe-2-Rest) weiter nicht klappt:
+1. Nutzernachricht: WELCHER Dateimanager? (Thunar/Nautilus/Dolphin sprechen
+   Xdnd, ein XFCE-/MATE-Ordner auch; manche Fenster-Manager/Kleinsttools nicht.)
+2. xprop -root WINID unter dem Zeiger? Dann: xprop -notype -id <WINID> XdndAware
+   muss "0x5" zeigen. Fehlt die Property -> unsere .so ist veraltet NICHT geladen.
+3. Property da, aber Drop geht trotzdem nach Reaper: Reaper/SWELL koennte das
+   Kindfenster nach dem attach noch UMHAENGEN (anderes Parent) oder ein eigenes
+   Plug-Fenster ueber uns legen -> mit xwininfo -tree -id <ReaperPlugWin> prüfen,
+   ob win_ (Reihenfolge: Kind unter parent_) wirklich das unterste Fenster ist.
+4. Letzter Notnagel: eigener In-Plugin-Dateibrowser (einfache Dateiauswahl im UI
+   malen, ohne zenity) - nur falls zenity auf Zielrechnern fehlt.
+
+weitere offene Punkte (unveraendert von unten): Xdnd-SENDESEITE (BeginDrag ->
+MIDI raus), HiDPI (IPlugViewContentScaleSupport), Textfelder/Fokus, release.sh
+Linux-Zweig, Wayland-Option.
+
+STAND Session 6 ABGESCHLOSSEN
+------------------------------
 KURZSTATUS (Nutzer-Feedback aus Reaper): Plugin laedt, KEIN Absturz mehr,
 GUI sichtbar. Zwei Beschwerden gemeldet und in Session 6 behandelt:
 A) "Fenster zittert/wackelt leicht hin und her"
