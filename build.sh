@@ -56,9 +56,9 @@ if [ $WHAT = linux ]; then
 	CXX=(g++)
 	compile $B/obj "${CXX[@]}"
 	mkdir -p $OUT/Contents/{x86_64-linux,Resources}
-	"${CXX[@]}" -shared -o $B/Akkordfinder "${OBJ[@]}" -lX11 -lcairo
-	mv $B/Akkordfinder $OUT/Contents/x86_64-linux/Akkordfinder # ELF-Modul ohne Dateiendung
-	chmod 755 $OUT/Contents/x86_64-linux/Akkordfinder
+	"${CXX[@]}" -shared -o $B/Akkordfinder.so "${OBJ[@]}" -lX11 -lcairo
+	mv $B/Akkordfinder.so $OUT/Contents/x86_64-linux/Akkordfinder.so # ELF-Modul; Reaper findet nur Module MIT Endung (.so wie bei allen funktionierenden Linux-VST3s), ohne Endung landet das Bundle auf der Ignore-Liste
+	chmod 755 $OUT/Contents/x86_64-linux/Akkordfinder.so
 	cp "$SDK/LICENSE.txt" $OUT/Contents/Resources/LICENSE-VST3-SDK.txt
 	echo "Fertig: $PWD/$OUT"; exit
 fi
