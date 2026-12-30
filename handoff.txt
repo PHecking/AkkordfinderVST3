@@ -1,10 +1,9 @@
 HANDOFF: Linux-VST3-Version des Akkordfinders
 ==============================================
-NEUESTER STAND: Session 11 ENDE (Windows-Zweige unter Wine vollstaendig gruen:
-test_clap_win 'alles bestanden', host_win 2x hintereinander 'alles bestanden',
-teardown 1-9 durchgelaufen; committet und gepusht - Commit-Hash siehe Block
-'== SESSION 11 ENDE ==' ganz unten). Gewuenschter naechster Schritt (Session 12,
-Deploy auf echtem Windows) steht ganz unten.
+NEUESTER STAND: Session 12 (Windows-Deploy ABGESCHLOSSEN: NUTZER bestaetigt
+VST3 UND CLAP auf echtem Windows, "crasht nicht" - alte Crash-Sequenz sauber).
+Details im Block '== SESSION 12 UPDATE ==' ganz unten. Gewuenschter naechster
+Schritt: PR #216 auf upstream/main (v2.6.1) aktualisieren - siehe dort.
 Der Rest der Datei ist Chronik (aeltere Sessions, unten juenger als oben? NEIN -
 Chronik steht oben aelter, neue Absaetze werden am ENDE angehaengt).
 --- Archivierte Balken (Historie): ---
@@ -723,7 +722,9 @@ Wichtige Wine-Befehle (aus Repo-Root, DISPLAY=:98):
 - Commit-Inhalt dieser Session: tests/test_clap.cpp, tests/host_win.cpp,
   .gitignore (+/w*.bmp fuer host_win-Screenshots), CRASH_ANALYSE.md, handoff.txt.
 
-== WEITERE BENUTZER-NAECHSTE SCHRITTE (Session 12: echtes Windows) ==
+== Session-12-Plan (Chronik, erledigt siehe SESSION 12 UPDATE unten) ==
+(Installationspfade: VST3-Bundle nach C:\Program Files\Common Files\VST3, CLAP nach
+C:\Program Files\Common Files\CLAP - vom Nutzer so gemacht.)
 1. Auf dem Windows-Rechner: build/win/Akkordfinder.vst3 (Bundle) nach
    C:\Program Files\VstPlugins bzw. Reapers VST3-Pfad, und
    build/clap-win/Akkordfinder.clap nach C:\Program Files\Common Files\CLAP.
@@ -735,17 +736,25 @@ Wichtige Wine-Befehle (aus Repo-Root, DISPLAY=:98):
    (PDB: build/clap-win/Akkordfinder.pdb bzw. build/win/Akkordfinder.pdb).
 4. Danach: PR #216 auf upstream/main aktualisieren (rebase, Merge-Check v2.6.1
    wie in Session 10).
-Wichtige Wein-Befehle (Repo-Root, DISPLAY=:98, Xephyr 1680x1050 laeuft schon):
+Wichtige Wine-Befehle (Repo-Root, DISPLAY=:98, Xephyr 1680x1050 laeuft schon):
   wine build/test_clap_win.exe build/clap-win/Akkordfinder.clap
   wine build/win/host_win.exe "$PWD/build/win/Akkordfinder.vst3/Contents/x86_64-win/Akkordfinder.vst3"
   wine build/win/test_teardown.exe <1..9> "$PWD/build/win/Akkordfinder.vst3/Contents/x86_64-win/Akkordfinder.vst3"
 
-== SESSION 12 UPDATE (NUTZER-BESTAETIGUNG, echtes Windows) ==
-Nutzer meldet: "sowohl clap, als auch vst3 laeuft unter windows".
-Damit sind beide Windows-Varianten (build/win/Akkordfinder.vst3 und
-build/clap-win/Akkordfinder.clap) auf echtem Windows in der DAW bestaetigt.
+== SESSION 12 UPDATE – Windows-Deploy ABGESCHLOSSEN (NUTZER bestaetigt) ==
+Nutzer meldet: "sowohl clap, als auch vst3 laeuft unter windows" und auf
+Rueckfrage "crasht nicht" - die ehemalige Crash-Sequenz (Plugin-Fenster offen,
+Tab-/Projekt-Wechsel, Fenster mehrfach auf/zu) bleibt auf echtem Windows
+unauffaellig. Der GDI+-Crash (CRASH_ANALYSE.md, FIX #1/#2) gilt damit auf
+echtem Windows als ENDGUELTIG behoben, nicht nur in Wine.
+Damit sind alle sechs Varianten (mac VST3+AU, Windows VST3+CLAP,
+Linux VST3+CLAP) in echten DAWs bestaetigt.
 README (beide Sprachhaelften) angepasst: Windows laeuft "als VST3 wie als CLAP".
-Rest-Checkliste (nicht ausdruecklich gemeldet, bei naechster Gelegenheit erfragen):
-Tab-/Projekt-Wechsel mit offenem Plugin-Fenster (die alte Crash-Sequenz),
-Drag&Drop rein/raus, delays=14, Undo/Redo. Falls alles unauffaellig:
-PR #216 auf upstream/main aktualisieren (rebase, Merge-Check v2.6.1 wie Session 10).
+Noch nicht ausdruecklich gemeldet: Drag&Drop rein/raus unter Windows, delays=14,
+Undo/Redo (kamen bisher aber auch nie als Problem zurueck).
+
+== GEWUENSCHTER NAECHSTER SCHRITT (Session 13): PR #216 aktualisieren ==
+Rebase von main auf upstream/main (v2.6.1, d81f450) wie in Session 10, dann
+PR #216 erneuern. Die Merge-Konflikte von Session 10 (build.sh, README) sind
+bereits geloest; neue Konfliktquellen sind unwahrscheinlich (seitdem nur
+Test-/Doku-/handoff-Aenderungen).
