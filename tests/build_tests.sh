@@ -15,4 +15,8 @@ IIDSRC="$SDK/public.sdk/source/vst/vstinitiids.cpp $SDK/public.sdk/source/common
 BASE="-std=c++17 -O1 -g -DRELEASE=1 -DNDEBUG -I. -I$SDK -Wno-deprecated-declarations"
 g++ $BASE tests/host_linux.cpp $IIDSRC -ldl -pthread -o build/host_linux
 g++ $BASE tests/view_linux.cpp $IIDSRC "$SDK/public.sdk/source/common/pluginview.cpp" -ldl -lX11 -pthread -o build/view_linux
-echo "ok: build/host_linux build/view_linux"
+# Xdnd-Testpartner (Sendeseite wird im Xephyr gegen diese Werkzeuge getestet):
+g++ $BASE tests/xdnd_sink.cpp -lX11 -o build/xdnd_sink                         # mini Xdnd-Ziel, Exit 0 = URI erhalten
+g++ $BASE tests/xdnd_push.cpp $IIDSRC -ldl -lX11 -pthread -o build/xdnd_push  # spielt dem Plugin einen Dateizug vor (Empfangs-Regression)
+g++ $BASE tests/drag_linux.cpp $IIDSRC -ldl -lX11 -lXtst -pthread -o build/drag_linux  # XTEST-Zug aus dem Plugin zum Sink
+echo "ok: build/host_linux build/view_linux build/xdnd_sink build/xdnd_push build/drag_linux"

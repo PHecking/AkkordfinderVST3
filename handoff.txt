@@ -1,5 +1,45 @@
 HANDOFF: Linux-VST3-Version des Akkordfinders
 ==============================================
+STAND Session 8 ENDE (Drag-SENDESEITE fertig, Xephyr-vollautomatisch belegt)
+---------------------------------------------------------------------------
+ERLEDIGT: Action::BeginDrag -> Xdnd-5-Quellseite in platform_linux.cpp
+(startDrag/dragTarget/dragPosition/dragRelease/dragStatus/dragFinished/
+dragProvide/endDrag + Destroyer-Saeuberung). Ablauf: Temporaedatei
+/tmp/akkordfinder-<exportName()>.mid, XdndTypeList+text/uri-list aufs win_,
+Zielsuche ueber XQueryPointer+XdndAware-Aufstieg, XGrabPointer (Release/Motion
+ausserhalb sehen wir sonst nicht), XdndEnter/Position/Status/Drop/Leave/Finished,
+SelectionRequest -> URI-Liste (RFC-3986 %-kodiert, Leerzeichen -> %20!), danach
+XdndFinished abwarten (5s-Nachfrist: DAW holt Datei nicht). Fleuron-Cursor.
+LP64-HINWEIS (data.l[i] = Spec-Feld i, Xlib packt Longs zu 32-Bit-Paaren) ist
+im Quelltext kommentiert; Empfangsseite wurde daraufhin KORRIGIERT (Position
+las l[4]/l[5] statt l[2], Drop-Zeitstempel in l[2]).
+GEFUNDENER EMPFANGS-BEG: curW_/curH_ bleiben 0, wenn der Host NIE ein Resize
+schickt -> jeder Xdnd-Position sagte "Zeiger neben Fenster" und lehte ab.
+Empfang prueft jetzt XGetWindowAttributes statt curW_/curH_.
+NEUE TESTS (build_tests.sh baut sie; alles nur Xephyr :99, nie live :10):
+- tests/xdnd_sink.cpp  : Mini-Xdnd-Ziel (XdndAware=5, nimmt an, holt uri-list,
+  XdndFinished(1,Copy)); Exit 0 = URI erhalten.
+- tests/drag_linux.cpp : Vollautomat: Plugin starten, MIDI laden (main_-Klick +
+  type_helper), XTEST-Zug dragRect-Mitte -> Sink, Loslass. Achtung: Plugin-Fenster
+  ist 840x470 (Modell-Standard), NICHT Parent-Groesse 900x600 - dragRect wird aus
+  XGetWindowAttributes berechnet. argv[3]=cancel teste Abbruch ohne Ziel.
+- tests/xdnd_push.cpp  : Empfaenger-Regression: spielt dem Plugin einen kompletten
+  Dateizug vor (Selection-Besitz + SelectionRequest-Auslieferung).
+ERGEBNIS (Protokoll): Zug: Enter(v5,1 Typ)->Position->Status(annehmen,Copy)->
+Drop->SelectionRequest->URI 'file:///tmp/akkordfinder-test%20Akkorde.mid'->
+Finished(uebernommen=1); Temporaedatei ist valide SMF (MThd/MTrk, 144 bytes).
+Empfangs-Regression: 'Empfang: geladen /tmp/test.mid (185 bytes)', Finished(1).
+Abbruch ohne Ziel: kein Enter/Leave/Drop, sauber still.
+NUTZER-PRUEFUNG (Reaper :10, manuell): Plugin neu laden (rsync nach ~/.vst3 ist
+schon passiert, Re-scan/instanz neu), Akkorde laden, aus dem rosa Zugfeld unten
+rechts (OBEN, nicht den Sichern-Knopf unten!) ins Arrange ziehen -> MIDI-Item.
+Falls Reaper nix annimmt: Reaper hat SWELL-Xdnd; evtl. will er XdndDirectSave0
+(Dateiname statt URI) - dann nachrüsten: Property XdndDirectSave0 vors Ziel,
+beim Drop Datei an den Ziel-Pfad schreiben. AKF_DEBUG=1 im Terminal zeigt
+[akf] Drag:-Zeilen.
+OFFEN weiter: HiDPI, Textfelder/Fokus, Wayland, release.sh Linux-Zweig,
+popopen-blockierender Dateidialog (GUI-frisst-waehrend-dialog, bekannt).
+
 STAND Session 7 ENDE (NUTZER bestaetigt: MIDI-Dateien laden funktioniert)
 --------------------------------------------------------------------------
 NAECHSTER SCHRITT (Nutzer, Session 8): Drag-SENDESEITE - Akkorde aus dem

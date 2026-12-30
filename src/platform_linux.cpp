@@ -16,6 +16,15 @@
 //    blitten es komplett.
 // Ausserdem: XEmbed-Handshake (Some hosts warten auf _XEMBED/EMBEDDED_NOTIFY, sonst
 // bleibt das Fenster "hangen") und _XEMBED_INFO-Property am Kindfenster.
+//
+// LP64-ClientMessage-Fallstrick (beide Xdnd-Richtungen!): Der X-Protokollkoerper
+// einer ClientMessage sind 20 32-Bit-Worte. Xlib packt auf 64-Bit jeden der 5 longs
+// als PAAR (erst Niederteil, dann Hochteil) hinein und liest genauso zurueck. Ein
+// Sender, der Spec-Feld i in data.l[i] schreibt, landet beim Empfaenger ebenfalls
+// in data.l[i] - soreden GTK (Thunar/Nautilus), JUCE und SWELL (Reaper) faktisch
+// "spektrumgerecht in longs". Wir senden und empfangen deshalb ebenfalls in
+// data.l[0..4]-Spec-Indizes. NIE data.l[i]>>32 oder <<16-Paare quer uber wire-Worte
+// lesen - das war der Grund, warum der Xdnd-Empfang frueher nie antwortete.
 #include "platform.h"
 #include "ui.h"
 #include "public.sdk/source/common/pluginview.h"
@@ -23,6 +32,7 @@
 #include <X11/Xutil.h>
 #include <X11/Xatom.h>
 #include <X11/keysym.h>
+#include <X11/cursorfont.h>
 #include <cairo/cairo.h>
 #include <algorithm>
 #include <atomic>
@@ -32,6 +42,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <unistd.h>
 #include <fstream>
 #include <string>
 #include <thread>
@@ -295,12 +306,24 @@ private:
 	int curW_ = 0, curH_ = 0;
 	// Xdnd-5-Empfaenger: Ziel fuer Drag&Drop von MIDI-Dateien aus dem Dateimanager
 	Atom aXdndAware_ {0}, aXdndEnter_ {0}, aXdndPosition_ {0}, aXdndStatus_ {0}, aXdndDrop_ {0},
-	     aXdndFinished_ {0}, aXdndLeave_ {0}, aXdndActionCopy_ {0}, aXdndSelection_ {0},
+	     aXdndFinished_ {0}, aXdndLeave_ {0}, aXdndActionCopy_ {0}, aXdndActionPrivate_ {0}, aXdndSelection_ {0},
 	     aXdndTypeList_ {0}, aXdndXfer_ {0}, aIncr_ {0}, aTextUriList_ {0}, aUTF8String_ {0};
 	Window xdndSrc_ = 0;
 	int xdndVer_ = 0;
 	Atom xdndType_ = None;
 	bool xdndWilling_ = false, xdndIncr_ = false;
+	// Xdnd-5-Sendeseite: eigene MIDI-Datei per Drag in die DAW (Ziel = XdndAware-Fenster unter dem Zeiger)
+	bool dragOn_ = false;            // unser Zug laeuft
+	bool dragGrab_ = false;          // XGrabPointer ist aktiv
+	Window dragTarget_ = 0;          // aktuelles Ziel-Fenster (0 = keins)
+	int dragVer_ = 5, dragRX_ = 0, dragRY_ = 0;
+	bool dragCan_ = false;           // Ziel hat mit XdndStatus angenommen
+	bool dragDropSent_ = false;      // XdndDrop gesendet, warten auf SelectionRequest/Finished
+	double dragDropAt_ = 0;          // Stechuhr beim XdndDrop (5-Sekunden-Nachfrist)
+	Time dragTime_ = CurrentTime;    // Zeitstempel des letzten Mausereignisses
+	Cursor dragCursor_ = 0;          // Handzeiger waehrend des Zugs
+	std::string dragFile_, dragUri_; // Temporaedatei + URI-Liste fuer die Zielanfrage
+	std::string dropFile_;           // fertige, zum Loeschen vorgemerkte Datei
 
 	void stopThread ()
 	{
@@ -309,8 +332,12 @@ private:
 		thread_->join ();
 		delete thread_;
 		thread_ = nullptr;
+		if (dragGrab_ && disp_) { XUngrabPointer (disp_, CurrentTime); dragGrab_ = false; }
+		for (const std::string f : {dropFile_, dragFile_}) if (!f.empty ()) std::remove (f.c_str ());
+		dropFile_.clear (); dragFile_.clear ();
 		std::lock_guard<std::mutex> l (draw_);
 		if (surf_) { cairo_surface_destroy (surf_); surf_ = nullptr; }
+		if (disp_ && dragCursor_) { XFreeCursor (disp_, dragCursor_); dragCursor_ = 0; }
 		if (disp_ && gc_) { XFreeGC (disp_, gc_); gc_ = 0; }
 		if (disp_ && win_) { XDestroyWindow (disp_, win_); win_ = 0; }
 		if (disp_) { XCloseDisplay (disp_); disp_ = nullptr; }
@@ -444,7 +471,7 @@ private:
 				else if (!tool) st_.ui->setMessage ("Kein Dateidialog gefunden: python3+Tk, zenity oder kdialog installieren", "No file dialog: install python3-tk, zenity or kdialog");
 				break;
 			}
-			case Action::BeginDrag: break; // TODO Stufe 3: Xdnd-Sendeseite (MIDI raus per Drag)
+			case Action::BeginDrag: startDrag (); break; // Xdnd-Sendeseite: MIDI-Datei in die DAW ziehen
 			default: break; // Action::None (X11-Macro "None" verbietet case Action::None)
 		}
 		redraw ();
@@ -460,6 +487,7 @@ private:
 		aXdndFinished_ = XInternAtom (disp_, "XdndFinished", False);
 		aXdndLeave_ = XInternAtom (disp_, "XdndLeave", False);
 		aXdndActionCopy_ = XInternAtom (disp_, "XdndActionCopy", False);
+		aXdndActionPrivate_ = XInternAtom (disp_, "XdndActionPrivate", False);
 		aXdndSelection_ = XInternAtom (disp_, "XdndSelection", False);
 		aXdndTypeList_ = XInternAtom (disp_, "XdndTypeList", False);
 		aXdndXfer_ = XInternAtom (disp_, "_AKF_XDND_XFER", False);
@@ -478,16 +506,21 @@ private:
 		int ox = 0, oy = 0;
 		Window child {};
 		XTranslateCoordinates (disp_, win_, DefaultRootWindow (disp_), 0, 0, &ox, &oy, &child); // Ursprung unseres Fensters auf dem Root
+		XWindowAttributes wa {};
+		XGetWindowAttributes (disp_, win_, &wa); // Groesse direkt von X: curW_ bleibt 0, wenn der Host nie ein Resize schickt
 		XEvent m {};
 		m.type = ClientMessage;
 		m.xclient.window = xdndSrc_;
 		m.xclient.message_type = aXdndStatus_;
 		m.xclient.format = 32;
 		m.xclient.data.l[0] = (long) win_;
-		m.xclient.data.l[1] = xdndWilling_ ? (xdndVer_ >= 1 ? 3 : 1) : 0; // Bit0 annehmen, Bit1: Rechteck folgt
-		m.xclient.data.l[2] = ox; m.xclient.data.l[3] = oy;
-		m.xclient.data.l[4] = curW_; m.xclient.data.l[5] = curH_;
-		m.xclient.data.l[6] = xdndWilling_ ? (long) aXdndActionCopy_ : (long) None;
+		m.xclient.data.l[1] = xdndWilling_ ? ((long) (xdndVer_ >= 1 ? 1 : 0) << 8) | 3 : 0; // Bit0 annehmen, Bit1: Rechteck folgt, Version in Bits 8..15
+		if (xdndWilling_) // Zielrechteck in Root-Koordinaten, 16.16-fix gepackt in l[2]/l[3] (JUCE-/GTK-Konvention)
+		{
+			m.xclient.data.l[2] = ((long) ox << 16) | (oy & 0xffff);
+			m.xclient.data.l[3] = ((long) wa.width << 16) | (wa.height & 0xffff);
+		}
+		m.xclient.data.l[4] = xdndWilling_ ? (long) aXdndActionCopy_ : (long) None;
 		XSendEvent (disp_, xdndSrc_, False, NoEventMask, &m);
 		XFlush (disp_);
 	}
@@ -499,7 +532,7 @@ private:
 		m.xclient.message_type = aXdndFinished_;
 		m.xclient.format = 32;
 		m.xclient.data.l[0] = (long) win_;
-		m.xclient.data.l[1] = xdndVer_ >= 1 ? 1 : 0;
+		m.xclient.data.l[1] = xdndVer_ >= 1 ? ((long) 1 << 8) : 0; // Version in Bits 8..15
 		m.xclient.data.l[2] = ok ? 1 : 0;
 		m.xclient.data.l[3] = ok ? (long) aXdndActionCopy_ : (long) None;
 		XSendEvent (disp_, xdndSrc_, False, NoEventMask, &m);
@@ -508,11 +541,12 @@ private:
 	}
 	void xdndEnter (const XEvent& e)
 	{
-		xdndSrc_ = (Window) ((unsigned long long) e.xclient.data.l[0] >> 32);
-		xdndVer_ = (int) (((unsigned long long) e.xclient.data.l[0] >> 24) & 0xf8);
+		// Spec-Felder in data.l-Indizes (GTK/JUCE/SWELL senden so, s. LP64-Kommentar oben):
+		// l[0]=Quelle, l[1]=(Version<<24)|more, Typen in l[2..4] bzw. XdndTypeList-Property
+		xdndSrc_ = (Window) (unsigned long) e.xclient.data.l[0];
+		xdndVer_ = (int) (((unsigned long) e.xclient.data.l[1] >> 24) & 0xff);
 		std::vector<Atom> types;
-		if (e.xclient.data.l[0] & 1) types = {(Atom) (unsigned long) e.xclient.data.l[1], (Atom) (unsigned long) e.xclient.data.l[2], (Atom) (unsigned long) e.xclient.data.l[3]};
-		else {
+		if (e.xclient.data.l[1] & 1) {
 			Atom actual {}; int fmt {}; unsigned long n = 0, left = 0; unsigned char* data = nullptr;
 			if (XGetWindowProperty (disp_, xdndSrc_, aXdndTypeList_, 0, 64, False, XA_ATOM, &actual, &fmt, &n, &left, &data) == Success && data)
 			{
@@ -521,23 +555,28 @@ private:
 				XFree (data);
 			}
 		}
+		else types = {(Atom) (unsigned long) e.xclient.data.l[2], (Atom) (unsigned long) e.xclient.data.l[3], (Atom) (unsigned long) e.xclient.data.l[4]};
 		xdndType_ = None;
 		for (const Atom t : types) if (t == aTextUriList_) xdndType_ = t;
 		if (xdndType_ == None) for (const Atom t : types) if (t == aUTF8String_ || t == (Atom) XA_STRING) xdndType_ = t;
 		xdndWilling_ = xdndType_ != None;
+		if (dbgOn ()) fprintf (stderr, "[akf] Empfang: Enter src=%lx ver=%d bereit=%d\n", xdndSrc_, xdndVer_, (int) xdndWilling_);
 	}
 	void xdndPosition (const XEvent& e)
 	{
-		const int rx = (int) e.xclient.data.l[4], ry = (int) e.xclient.data.l[5]; // Zeiger auf dem Root
+		const int rx = (int) ((unsigned long) e.xclient.data.l[2] >> 16), ry = (int) e.xclient.data.l[2] & 0xffff; // Zeiger auf dem Root (16.16 in l[2])
 		int wx = 0, wy = 0;
 		Window child {};
+		XWindowAttributes wa {};
+		XGetWindowAttributes (disp_, win_, &wa); // Groesse direkt von X (curW_ bleibt 0, wenn der Host nie ein Resize schickt)
 		XTranslateCoordinates (disp_, DefaultRootWindow (disp_), win_, rx, ry, &wx, &wy, &child);
-		if (xdndWilling_ && (wx < 0 || wy < 0 || wx >= curW_ || wy >= curH_)) xdndWilling_ = false; // Zeiger neben unserem Fenster
+		if (xdndWilling_ && (wx < 0 || wy < 0 || wx >= wa.width || wy >= wa.height)) xdndWilling_ = false; // Zeiger neben unserem Fenster
+		if (dbgOn ()) fprintf (stderr, "[akf] Empfang: Position wx=%d wy=%d fenster=%dx%d bereit=%d\n", wx, wy, wa.width, wa.height, (int) xdndWilling_);
 		xdndSendStatus ();
 	}
 	void xdndDropMsg (const XEvent& e)
 	{
-		const Time t = xdndVer_ >= 1 ? (Time) e.xclient.data.l[1] : CurrentTime;
+		const Time t = xdndVer_ >= 1 ? (Time) e.xclient.data.l[2] : CurrentTime; // Zeitstempel in l[2]
 		if (!xdndWilling_ || xdndType_ == None) { xdndFinish (false); return; }
 		XConvertSelection (disp_, aXdndSelection_, xdndType_, aXdndXfer_, win_, t); // URI-Liste vom Quellefenster anfordern
 		XFlush (disp_);
@@ -598,13 +637,160 @@ private:
 					else path.push_back (u[i++]);
 				std::vector<uint8_t> b;
 				if (midiName (path) && readFile (path, b) && st_.model->load (b.data (), b.size (), baseName (path)))
-				{ loadedAny = true; st_.ui->clearMessage (); st_.changed (); }
+				{
+					if (dbgOn ()) fprintf (stderr, "[akf] Empfang: geladen %s (%zu bytes)\n", path.c_str (), b.size ());
+					loadedAny = true; st_.ui->clearMessage (); st_.changed ();
+				}
 			}
 			if (!loadedAny) { st_.ui->setMessage ("Darin sind keine MIDI-Noten enthalten", "No MIDI notes found"); st_.changed (); }
 		}
 		XDeleteProperty (disp_, win_, aXdndXfer_);
 		XFlush (disp_);
 		return loadedAny;
+	}
+	// ---------- Xdnd-5-Sendeseite: wir ziehen unsere MIDI-Datei in die DAW ----------
+	// Ablauf: XdndEnter an das XdndAware-Fenster unter dem Zeiger, dann XdndPosition,
+	// Antwort XdndStatus (annehmen + Aktion), bei Loslass XdndDrop, die DAW holt die
+	// URI-Liste ueber eine SelectionRequest-Bitte (XdndSelection) ab, wir antworten mit
+	// SelectionNotify und schliessen mit XdndFinished ab. Kein XdndProxy-Fenster: JUCE
+	// belegt, dass Zielanwendungen (Reaper/SWELL, Dateimanager) ohne weiteres an das
+	// in XdndEnter l[0] genannte Quellenfenster zuruecksenden.
+	void dragSend (Atom what, Window to, long l1, long l2 = 0, long l3 = 0, long l4 = 0)
+	{
+		XEvent m {};
+		m.type = ClientMessage;
+		m.xclient.window = to;
+		m.xclient.message_type = what;
+		m.xclient.format = 32;
+		m.xclient.data.l[0] = (long) win_;
+		m.xclient.data.l[1] = l1; m.xclient.data.l[2] = l2; m.xclient.data.l[3] = l3; m.xclient.data.l[4] = l4;
+		XSendEvent (disp_, to, False, NoEventMask, &m);
+	}
+	int awareVer (Window w) const // XdndAware-Version des Fensters (0 = unbrauchtbar als Ziel)
+	{
+		Atom actual {}; int fmt {}; unsigned long n = 0, left = 0; unsigned char* data = nullptr;
+		int v = 0;
+		if (XGetWindowProperty (disp_, w, aXdndAware_, 0, 1, False, XA_ATOM, &actual, &fmt, &n, &left, &data) == Success && data)
+		{ if (fmt == 32 && n >= 1) v = (int) * (const unsigned long*) data; XFree (data); }
+		return v;
+	}
+	Window dragTarget () // tiefstes XdndAware-Fenster unter dem Zeiger; unser eigenes Fenster ist kein Ziel
+	{
+		Window rootw = DefaultRootWindow (disp_), rr = 0, child = 0, c2 = 0;
+		int rx = 0, ry = 0, cx = 0, cy = 0; unsigned int km = 0;
+		if (!XQueryPointer (disp_, rootw, &rr, &child, &rx, &ry, &cx, &cy, &km)) return 0;
+		dragRX_ = rx; dragRY_ = ry;
+		while (child) { if (!XQueryPointer (disp_, child, &rr, &c2, &rx, &ry, &cx, &cy, &km) || !c2) break; child = c2; }
+		for (Window w = child; w; )
+		{
+			if (w != win_) if (const int v = awareVer (w)) { dragVer_ = v < 5 ? (v > 0 ? v : 5) : 5; return w; }
+			Window r = 0, p = 0; Window* k = nullptr; unsigned n = 0;
+			if (w == rootw || !XQueryTree (disp_, w, &r, &p, &k, &n)) break;
+			if (k) XFree (k);
+			w = p; // naechst hoeheres Fenster abwarten, bis ein XdndAware-Fenster trifft
+		}
+		return 0;
+	}
+	static std::string uriEncode (const std::string& path) // Pfad -> file://-URI, RFC-3986-konform (Leerzeichen -> %20!)
+	{
+		std::string out = "file://";
+		for (const unsigned char c : path)
+			if (std::isalnum (c) || c == '/' || c == '-' || c == '.' || c == '_' || c == '~') out += (char) c;
+			else { char b[4]; std::sprintf (b, "%%%02X", c); out += b; }
+			return out + "\r\n";
+	}
+	void startDrag ()
+	{
+		if (!disp_ || !win_ || dragOn_ || !st_.model) return;
+		if (dbgOn ()) fprintf (stderr, "[akf] Drag: startDrag datei-groesse=%zu\n", st_.model->midi ().size ());
+		const std::string next = "/tmp/akkordfinder-" + baseName (st_.model->exportName ()) + ".mid";
+		if (!writeFile (next, st_.model->midi ())) { if (dbgOn ()) fprintf (stderr, "[akf] Drag: Midi-Datei konnte nicht geschrieben werden\n"); return; }
+		if (!dropFile_.empty ()) { std::remove (dropFile_.c_str ()); dropFile_.clear (); } // Zug zuvor loeschen
+		dragFile_ = next;
+		dragUri_ = uriEncode (dragFile_);
+		const Atom types[1] = {aTextUriList_};
+		XChangeProperty (disp_, win_, aXdndTypeList_, XA_ATOM, 32, PropModeReplace, (const unsigned char*) types, 1);
+		XSetSelectionOwner (disp_, aXdndSelection_, win_, CurrentTime); // Ziel holt Daten bei uns ab
+		if (!dragCursor_) dragCursor_ = XCreateFontCursor (disp_, XC_fleur);
+		const int g = XGrabPointer (disp_, win_, False, ButtonPressMask | ButtonReleaseMask | PointerMotionMask, GrabModeAsync, GrabModeAsync, None, dragCursor_, CurrentTime);
+		if (g != GrabSuccess) { if (dbgOn ()) fprintf (stderr, "[akf] Drag: XGrabPointer fehlgeschlagen (%d)\n", g); endDrag (false); return; }
+		dragGrab_ = true; dragOn_ = true; dragTarget_ = 0; dragCan_ = false; dragDropSent_ = false;
+		if (dbgOn ()) fprintf (stderr, "[akf] Drag: grab ok, URI=%s\n", dragUri_.c_str ());
+		dragPosition (); // Ziel sofort bestimmen, XdndEnter/XdndPosition senden
+		XFlush (disp_);
+	}
+	void dragPosition ()
+	{
+		if (!dragOn_ || dragDropSent_) return;
+		const Window t = dragTarget ();
+		if (t != dragTarget_)
+		{
+			if (dragTarget_) dragSend (aXdndLeave_, dragTarget_, (long) dragVer_ << 8); // alte Ziel verlassen
+			dragTarget_ = t; dragCan_ = false;
+			if (dragTarget_) dragSend (aXdndEnter_, dragTarget_, (long) dragVer_ << 24, (long) aTextUriList_); // nur ein Typ: text/uri-list
+		}
+		if (dragTarget_) dragSend (aXdndPosition_, dragTarget_, (long) dragVer_ << 8, ((long) dragRX_ << 16) | (dragRY_ & 0xffff), (long) dragTime_, (long) aXdndActionCopy_);
+		XFlush (disp_);
+	}
+	void dragRelease ()
+	{
+		if (!dragOn_) return;
+		if (dragGrab_) { XUngrabPointer (disp_, CurrentTime); dragGrab_ = false; }
+		if (dragCan_ && dragTarget_)
+		{
+			dragSend (aXdndDrop_, dragTarget_, (long) dragVer_ << 8, (long) dragTime_);
+			XFlush (disp_);
+			dragDropSent_ = true;
+			dragDropAt_ = std::chrono::duration<double> (std::chrono::steady_clock::now ().time_since_epoch ()).count ();
+		}
+		else { if (dragTarget_) dragSend (aXdndLeave_, dragTarget_, (long) dragVer_ << 8); endDrag (false); XFlush (disp_); }
+	}
+	void dragStatus (const XEvent& e) // Antwort des Zieles auf unseren XdndPosition
+	{
+		if (!dragOn_ || dragDropSent_ || (Window) (unsigned long) e.xclient.data.l[0] != dragTarget_) return;
+		dragCan_ = (e.xclient.data.l[1] & 1) != 0
+			&& ((Atom) (unsigned long) e.xclient.data.l[4] == aXdndActionCopy_ || (Atom) (unsigned long) e.xclient.data.l[4] == aXdndActionPrivate_);
+	}
+	void dragFinished (const XEvent& e) // Abschlussmeldung des Zieles: hat es die Datei wirklich uebernommen?
+	{
+		if (!dragOn_) return;
+		const bool ok = e.xclient.data.l[2] != 0;
+		if (dbgOn ()) fprintf (stderr, "[akf] Drag: XdndFinished uebernommen=%d\n", (int) ok);
+		endDrag (ok);
+		if (st_.ui) st_.ui->setMessage (ok ? "Midi in die DAW uebergeben" : "Die DAW hat die Uebergabe abgelehnt", ok ? "MIDI dropped into the DAW" : "The DAW refused the drop");
+		redraw ();
+	}
+	void dragProvide (const XEvent& e) // SelectionRequest: Ziel (DAW) moechte unsere text/uri-list haben
+	{
+		const XSelectionRequestEvent* rq = &e.xselectionrequest;
+		XEvent n {};
+		n.type = SelectionNotify;
+		n.xselection.requestor = rq->requestor;
+		n.xselection.selection = rq->selection;
+		n.xselection.target = rq->target;
+		n.xselection.property = None; // Absage: property=None
+		n.xselection.time = rq->time;
+		if (rq->selection == aXdndSelection_ && dragOn_ && !dragUri_.empty ()
+			&& (rq->target == aTextUriList_ || rq->target == aUTF8String_ || rq->target == (Atom) XA_STRING))
+		{
+			XChangeProperty (disp_, rq->requestor, rq->property, rq->target, 8, PropModeReplace, (const unsigned char*) dragUri_.data (), (int) dragUri_.size ());
+			n.xselection.property = rq->property;
+			if (dbgOn ()) fprintf (stderr, "[akf] Drag: URI uegeben: %s", dragUri_.c_str ());
+		}
+		XSendEvent (disp_, rq->requestor, False, 0, &n);
+		XFlush (disp_);
+	}
+	void endDrag (bool ok)
+	{
+		(void) ok;
+		if (dragGrab_ && disp_) { XUngrabPointer (disp_, CurrentTime); dragGrab_ = false; }
+		if (disp_ && win_)
+		{
+			if (dragOn_) XSetSelectionOwner (disp_, aXdndSelection_, None, CurrentTime);
+			XDeleteProperty (disp_, win_, aXdndTypeList_);
+		}
+		dragOn_ = dragCan_ = dragDropSent_ = false; dragTarget_ = 0;
+		if (!dragFile_.empty ()) { dropFile_ = dragFile_; dragFile_.clear (); } // Temporaedatei beim naechsten Zug oder beim Schliessen loeschen
 	}
 	void loop ()
 	{
@@ -620,6 +806,12 @@ private:
 			timeval tv {0, 1000000 / Ui::kFps};
 			select (fd + 1, &fds, nullptr, nullptr, &tv);
 			if (st_.ui->tick ()) redraw ();
+			if (dragDropSent_ && std::chrono::duration<double> (std::chrono::steady_clock::now ().time_since_epoch ()).count () - dragDropAt_ > 5)
+			{
+				if (st_.ui) st_.ui->setMessage ("Die DAW hat die Datei nicht abgeholt", "The DAW did not pick up the file");
+				endDrag (false);
+				redraw ();
+			}
 			while (run_ && XPending (disp_)) {
 				XEvent e;
 				XNextEvent (disp_, &e);
@@ -645,6 +837,7 @@ private:
 						break;
 					case ButtonPress:
 						if (dbgOn ()) fprintf (stderr, "[akf] press button=%d xy=%d,%d\n", e.xbutton.button, e.xbutton.x, e.xbutton.y);
+						dragTime_ = e.xbutton.time;
 						if (e.xbutton.button == Button1) { held_ = true; action (st_.ui->mouseDown (e.xbutton.x, e.xbutton.y)); }
 						else if (e.xbutton.button == Button4) { if (st_.ui->wheel (0, 1)) action (Action::Changed); }
 						else if (e.xbutton.button == Button5) { if (st_.ui->wheel (0, -1)) action (Action::Changed); }
@@ -653,11 +846,18 @@ private:
 						break;
 					case ButtonRelease:
 						if (dbgOn ()) fprintf (stderr, "[akf] release button=%d xy=%d,%d\n", e.xbutton.button, e.xbutton.x, e.xbutton.y);
+						dragTime_ = e.xbutton.time;
+						if (dragOn_ && e.xbutton.button == Button1) dragRelease ();
 						if (e.xbutton.button == Button1) { held_ = false; action (st_.ui->mouseUp (e.xbutton.x, e.xbutton.y)); }
 						break;
 					case MotionNotify:
+						dragTime_ = e.xmotion.time;
+						if (dragOn_) dragPosition ();
 						st_.ui->mouseMoved (e.xmotion.x, e.xmotion.y);
 						if (held_) action (st_.ui->mouseDragged (e.xmotion.x, e.xmotion.y));
+						break;
+					case SelectionRequest:
+						dragProvide (e);
 						break;
 					case KeyPress: {
 						KeySym k = XLookupKeysym (&e.xkey, 0);
@@ -671,10 +871,12 @@ private:
 							if (what == kXembedFocusIn || what == kXembedFocusOut) { /* Stufe 2: Textfelder */ }
 							else if (what == kXembedRequestFocus) sendXembed (parent_, kXembedFocusIn);
 						}
-						else if (e.xclient.message_type == aXdndEnter_) xdndEnter (e);
-						else if (e.xclient.message_type == aXdndPosition_) xdndPosition (e);
-						else if (e.xclient.message_type == aXdndDrop_) xdndDropMsg (e);
-						else if (e.xclient.message_type == aXdndLeave_) { xdndWilling_ = false; xdndIncr_ = false; }
+						else if (e.xclient.message_type == aXdndEnter_) { if (!dragOn_) xdndEnter (e); }
+						else if (e.xclient.message_type == aXdndPosition_) { if (!dragOn_) xdndPosition (e); }
+						else if (e.xclient.message_type == aXdndDrop_) { if (!dragOn_) xdndDropMsg (e); }
+						else if (e.xclient.message_type == aXdndStatus_) dragStatus (e);
+						else if (e.xclient.message_type == aXdndFinished_) dragFinished (e);
+						else if (e.xclient.message_type == aXdndLeave_) { if (dragOn_) { dragTarget_ = 0; dragCan_ = false; } else { xdndWilling_ = false; xdndIncr_ = false; } }
 						break;
 					}
 					case SelectionNotify:
