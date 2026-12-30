@@ -1,7 +1,60 @@
 HANDOFF: Linux-VST3-Version des Akkordfinders
 ==============================================
-STAND Session 5 ABGESCHLOSSEN (naechste Session hier einsetzen!)
+STAND Session 6 ABGESCHLOSSEN (naechste Session hier einsetzen!)
 ----------------------------------------------------------------
+KURZSTATUS (Nutzer-Feedback aus Reaper): Plugin laedt, KEIN Absturz mehr,
+GUI sichtbar. Zwei Beschwerden gemeldet und in Session 6 behandelt:
+A) "Fenster zittert/wackelt leicht hin und her"
+B) "Drag&Drop einer MIDI-Datei wird nicht vom Plugin erfasst, landet in Reaper"
+
+ZU B) URSACHE & FIX: Das Kindfenster war nie XdndAware -> jeder Xdnd-Dateimanager
+(Thunar/Nautilus/Dolphin) fand nur Reapers Fenster und lieferte dort ab.
+FIX in platform_linux.cpp: vollständiger Xdnd-5-Empfaenger:
+- XdndAware=5 am Kindfenster + PropertyChangeMask im Event-Mask.
+- ClientMessage-Handler XdndEnter (Typ aus XdndTypeList: text/uri-list,
+  notfalls UTF8_STRING/STRING), XdndPosition (Zeiger-in-unser-Fenster-Check
+  via XTranslateCoordinates, XdndStatus mit Root-Zielrechteck), XdndDrop
+  (XConvertSelection auf eigene Property _AKF_XDND_XFER), SelectionNotify ->
+  URIs parsen (%-dekodieren), .mid/.midi -> readFile -> model->load().
+- INCR-Haeppchenladung mit implementiert (PropertyNotify auf INCR-Property).
+- XdndFinished (ok/fehler) immer gesendet, XdndLeave bricht ab.
+Zusaetzlich (OS-Dateiexplorer als sicherer zweiter Weg): Action::OpenFile/
+SaveFile/SaveSettings/LoadSettings oeffnen jetzt zenity (sonst kdialog) per
+popen (askPath()) und laden/speichern wie der Win-Zweig (Meldungen identisch).
+Drag RAUS (Action::BeginDrag, MIDI-Datei per Drag aus dem Plugin) ist weiter
+offen (xdnd-Sendeseite, Stufe 3).
+
+ZU A) MASSNAHMEN (Resizing-Reflex abgeschaltet):
+Vorher konnte jeder ConfigureNotify -> apply() -> XResizeWindow -> neuer
+ConfigureNotify -> ... laufen (Wirken mit Reaper/SWELL moeglich, das das
+Kindfenster selbst mitskaliert). Neu: curW_/curH_ werden nur aus
+ConfigureNotify gepflegt; resizeNow() ruft XResizeWindow nur bei ECHTER
+Aenderung; bei Groessen ausserhalb Ui::clampSize fragen wir jetzt den Host
+(resizeView) statt das Fenster selbst zu resizeN. Falls das Zittern damit NICHT weg ist:
+Reaper mit -v starten und Log ansehen (wer schickt die vielen Reconfigures?),
+und pruefen ob der WM/Reaper-Rahmen die Size hin- und herzieht
+(checkSizeConstraint vs. Reapers gespeicherte Fensterbreite).
+
+GETESTET: ./build.sh linux baut; tests/build_tests.sh + Xephyr-Viewtest:
+GUI zeichnet, attach/removed-Zyklen sauber, nach ~/.vst3 geropiert.
+NICHT getestet: echter Dateimanager-Drop und zenity-Dialog in Reaper (Nutzer!).
+
+NAECHSTE SCHRITTE:
+1. Nutzertest: MIDI aus Dateimanager aufs Plugin ziehen; Oeffnen-Button ->
+   zenity-Dialog. Falls zenity fehlt: zenity installieren (libzenity/zenity-Paket).
+   Falls Drop weiter in Reaper landet: pruefen ob der Dateimanager Xdnd nutzt
+   (Thunar/Nautilus/Dolphin ja) und Reaper das Kindfenster ggf. selbst reparentet.
+2. Zittert es weiter: Reaper -v Log + Groessenverlauf (welche Groessen kommen
+   in ConfigureNotify an?) - dazu curW_/curH_-Logging im Event-Thread ergaenzen.
+3. Stufe 3: Xdnd-Sendeseite (BeginDrag -> eigene MIDI als file://-Drop raus,
+   XdndDirectSave oder temporare Datei + text/uri-list).
+4. IPlugViewContentScaleSupport (HiDPI), Tastatur: Textfelder/Fokus (XEmbed
+   FocusIn/Out werden ignoriert), Zoom-Gesten.
+5. Release: release.sh Linux-Zweig + .zip/.tar.gz; README-Feinschliff.
+6. Wayland-Option bleibt notiert (aktuelle xrdp-Sitzung ist X11, passt).
+
+STAND Session 5 ABGESCHLOSSEN
+--------------------------------
 KURZSTATUS:
 - Build: ./build.sh linux -> build/linux/Akkordfinder.vst3 (Moduldatei
   Contents/x86_64-linux/Akkordfinder.so). Installiert nach ~/.vst3 (rsync).

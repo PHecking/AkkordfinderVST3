@@ -26,11 +26,16 @@
 #include <cairo/cairo.h>
 #include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
-#include <mutex>
+#include <fstream>
+#include <string>
 #include <thread>
+#include <vector>
 #include <sys/select.h>
 
 namespace akf {
@@ -46,6 +51,56 @@ constexpr long kXembedRequestFocus = 3;
 constexpr long kXembedFocusIn = 4;
 constexpr long kXembedFocusOut = 5;
 constexpr long kXembedMapped = 1 << 0;
+
+// --- kleine Datei-/Dialog-Helfer (OS-Dateiexplorer via zenity/kdialog) ---
+std::string runCmd (const std::string& cmd)
+{
+	std::string out;
+	FILE* p = popen (cmd.c_str (), "r");
+	if (!p) return out;
+	char buf[4096];
+	size_t n;
+	while ((n = std::fread (buf, 1, sizeof buf, p))) out.append (buf, n);
+	pclose (p);
+	while (!out.empty () && (out.back () == '\n' || out.back () == '\r')) out.pop_back ();
+	return out;
+}
+bool haveTool (const char* t) { return runCmd (std::string ("command -v ") + t + " >/dev/null 2>&1").size () > 0; }
+bool readFile (const std::string& p, std::vector<uint8_t>& out)
+{
+	std::ifstream f (p, std::ios::binary);
+	if (!f) return false;
+	out.assign (std::istreambuf_iterator<char> (f), std::istreambuf_iterator<char> ());
+	return !out.empty ();
+}
+bool writeFile (const std::string& p, const Bytes& b)
+{
+	std::ofstream f (p, std::ios::binary | std::ios::trunc);
+	if (!f) return false;
+	f.write ((const char*) b.data (), (std::streamsize) b.size ());
+	return f.good ();
+}
+std::string baseName (std::string p) // Pfad ohne Verzeichnis, ohne Endung
+{
+	const size_t s = p.find_last_of ('/');
+	if (s != std::string::npos) p.erase (0, s + 1);
+	const size_t d = p.find_last_of ('.');
+	if (d != std::string::npos && d > 0) p.erase (d);
+	return p;
+}
+// Oeffnet den Dateiauswahldialog des Betriebssystems (zenity, sonst kdialog); "" = abgebrochen
+std::string askPath (bool save)
+{
+	if (haveTool ("zenity"))
+		return runCmd (save ? "zenity --file-selection --title='MIDI-Datei speichern' --save --confirm-overwrite"
+		                   " --file-filter='MIDI-Dateien | *.mid *.midi' 2>/dev/null"
+		                 : "zenity --file-selection --title='MIDI-Datei laden'"
+		                   " --file-filter='MIDI-Dateien | *.mid *.midi' --file-filter='Alle Dateien | *' 2>/dev/null");
+	if (haveTool ("kdialog"))
+		return runCmd (save ? "kdialog --title 'MIDI-Datei speichern' --getSaveFileName *.mid 2>/dev/null"
+		                    : "kdialog --title 'MIDI-Datei laden' --getOpenFileName *.mid *.midi 2>/dev/null");
+	return {};
+}
 
 class CairoCanvas final : public Canvas {
 public:
@@ -160,11 +215,14 @@ public:
 		}
 		XSetWindowAttributes at {};
 		at.event_mask = ExposureMask | ButtonPressMask | ButtonReleaseMask | PointerMotionMask | ButtonMotionMask
-			| KeyPressMask | KeyReleaseMask | StructureNotifyMask | SubstructureNotifyMask;
+			| KeyPressMask | KeyReleaseMask | StructureNotifyMask | SubstructureNotifyMask | PropertyChangeMask;
 		at.background_pixmap = None; // Wir zeichnen selbst (vollflaechiges XPutImage pro Frame)
 		win_ = XCreateWindow (disp_, parent_, 0, 0, std::max (1, rect.getWidth ()), std::max (1, rect.getHeight ()), 0,
 		                      depth_, InputOutput, visual_, CWEventMask | CWBackPixmap, &at);
 		if (!win_) { XCloseDisplay (disp_); disp_ = nullptr; return Steinberg::kResultFalse; }
+		internXdnd ();
+		const long xdndVersion = 5;
+		XChangeProperty (disp_, win_, aXdndAware_, XA_ATOM, 32, PropModeReplace, (const unsigned char*) &xdndVersion, 1); // Dateimanager droppen MIDI-Dateien jetzt direkt hierher
 		gc_ = XCreateGC (disp_, win_, 0, nullptr);
 		setEmbedInfo (true);
 		XMapWindow (disp_, win_);
@@ -198,6 +256,17 @@ private:
 	std::thread* thread_ = nullptr;
 	std::mutex draw_;
 	bool held_ = false;
+	// X-Geometrie (curW_/curH_) kennen wir nur aus ConfigureNotify: XResizeWindow rufen wir nur
+	// bei echter Aenderung auf. Das unterbindet Resize-Echos zwischen uns und Reaper (Zittern).
+	int curW_ = 0, curH_ = 0;
+	// Xdnd-5-Empfaenger: Ziel fuer Drag&Drop von MIDI-Dateien aus dem Dateimanager
+	Atom aXdndAware_ {0}, aXdndEnter_ {0}, aXdndPosition_ {0}, aXdndStatus_ {0}, aXdndDrop_ {0},
+	     aXdndFinished_ {0}, aXdndLeave_ {0}, aXdndActionCopy_ {0}, aXdndSelection_ {0},
+	     aXdndTypeList_ {0}, aXdndXfer_ {0}, aIncr_ {0}, aTextUriList_ {0}, aUTF8String_ {0};
+	Window xdndSrc_ = 0;
+	int xdndVer_ = 0;
+	Atom xdndType_ = None;
+	bool xdndWilling_ = false, xdndIncr_ = false;
 
 	void stopThread ()
 	{
@@ -224,6 +293,8 @@ private:
 	}
 	void resizeNow (int w, int h) // nur aus dem Event-Thread (oder vor Thread-Start) aufrufen!
 	{
+		if (w == curW_ && h == curH_) return; // Echo vermeiden: die Groesse ist laengst da
+		curW_ = w; curH_ = h;
 		XResizeWindow (disp_, win_, w, h);
 		XFlush (disp_);
 	}
@@ -288,17 +359,207 @@ private:
 		redraw ();
 		switch (a) {
 			case Action::Changed: st_.changed (); break;
-			case Action::OpenFile:
-			case Action::SaveFile:
-			case Action::SaveSettings:
-			case Action::LoadSettings: // TODO Stufe 2: Datei- und Einstellungsdialoge
-				st_.ui->setMessage ("Dateidialog folgt in einer spaeteren Version", "File dialog comes in a later version");
-				st_.changed ();
+			case Action::OpenFile: {
+				const std::string p = askPath (false);
+				if (!p.empty ())
+				{
+					std::vector<uint8_t> b;
+					const bool ok = readFile (p, b) && st_.model->load (b.data (), b.size (), baseName (p));
+					if (ok) st_.ui->clearMessage (); else st_.ui->setMessage ("Darin sind keine MIDI-Noten enthalten", "No MIDI notes found");
+					st_.changed ();
+				}
 				break;
-			case Action::BeginDrag: break; // TODO Stufe 2: Xdnd
+			}
+			case Action::SaveFile: {
+				std::string p = askPath (true);
+				if (!p.empty ())
+				{
+					if (p.size () < 5 || p.compare (p.size () - 4, 4, ".mid") != 0) p += ".mid";
+					if (writeFile (p, st_.model->midi ())) st_.ui->setMessage ("Datei gesichert", "File saved");
+					else st_.ui->setMessage ("Datei konnte nicht gesichert werden", "Could not save the file");
+				}
+				break;
+			}
+			case Action::SaveSettings: {
+				const std::string p = askPath (true);
+				if (!p.empty ())
+				{
+					if (st_.model->saveSettings (p)) st_.ui->setMessage ("Einstellungen gespeichert", "Settings saved");
+					else st_.ui->setMessage ("Speichern fehlgeschlagen", "Could not save");
+				}
+				break;
+			}
+			case Action::LoadSettings: {
+				const std::string p = askPath (false);
+				if (!p.empty ())
+				{
+					if (st_.model->loadSettings (p)) st_.ui->setMessage ("Einstellungen geladen", "Settings loaded");
+					else st_.ui->setMessage ("Keine Akkordfinder-Einstellungen", "Not an Akkordfinder settings file");
+					st_.changed ();
+				}
+				break;
+			}
+			case Action::BeginDrag: break; // TODO Stufe 3: Xdnd-Sendeseite (MIDI raus per Drag)
 			default: break; // Action::None (X11-Macro "None" verbietet case Action::None)
 		}
 		redraw ();
+	}
+	// ---------------- Xdnd-5: MIDI-Dateien aus dem Dateimanager herdroppen ----------------
+	void internXdnd ()
+	{
+		aXdndAware_ = XInternAtom (disp_, "XdndAware", False);
+		aXdndEnter_ = XInternAtom (disp_, "XdndEnter", False);
+		aXdndPosition_ = XInternAtom (disp_, "XdndPosition", False);
+		aXdndStatus_ = XInternAtom (disp_, "XdndStatus", False);
+		aXdndDrop_ = XInternAtom (disp_, "XdndDrop", False);
+		aXdndFinished_ = XInternAtom (disp_, "XdndFinished", False);
+		aXdndLeave_ = XInternAtom (disp_, "XdndLeave", False);
+		aXdndActionCopy_ = XInternAtom (disp_, "XdndActionCopy", False);
+		aXdndSelection_ = XInternAtom (disp_, "XdndSelection", False);
+		aXdndTypeList_ = XInternAtom (disp_, "XdndTypeList", False);
+		aXdndXfer_ = XInternAtom (disp_, "_AKF_XDND_XFER", False);
+		aIncr_ = XInternAtom (disp_, "INCR", False);
+		aTextUriList_ = XInternAtom (disp_, "text/uri-list", False);
+		aUTF8String_ = XInternAtom (disp_, "UTF8_STRING", False);
+	}
+	static bool midiName (const std::string& s)
+	{
+		std::string t = s;
+		std::transform (t.begin (), t.end (), t.begin (), [] (unsigned char c) { return (char) std::tolower (c); });
+		return t.size () > 4 && (t.compare (t.size () - 4, 4, ".mid") == 0 || t.compare (t.size () - 4, 4, ".midi") == 0);
+	}
+	void xdndSendStatus () // Antwort an die ziehende Anwendung: annehmen/ablehnen + Zielrechteck (Root-Koordinaten)
+	{
+		int ox = 0, oy = 0;
+		Window child {};
+		XTranslateCoordinates (disp_, win_, DefaultRootWindow (disp_), 0, 0, &ox, &oy, &child); // Ursprung unseres Fensters auf dem Root
+		XEvent m {};
+		m.type = ClientMessage;
+		m.xclient.window = xdndSrc_;
+		m.xclient.message_type = aXdndStatus_;
+		m.xclient.format = 32;
+		m.xclient.data.l[0] = (long) win_;
+		m.xclient.data.l[1] = xdndWilling_ ? (xdndVer_ >= 1 ? 3 : 1) : 0; // Bit0 annehmen, Bit1: Rechteck folgt
+		m.xclient.data.l[2] = ox; m.xclient.data.l[3] = oy;
+		m.xclient.data.l[4] = curW_; m.xclient.data.l[5] = curH_;
+		m.xclient.data.l[6] = xdndWilling_ ? (long) aXdndActionCopy_ : (long) None;
+		XSendEvent (disp_, xdndSrc_, False, NoEventMask, &m);
+		XFlush (disp_);
+	}
+	void xdndFinish (bool ok)
+	{
+		XEvent m {};
+		m.type = ClientMessage;
+		m.xclient.window = xdndSrc_;
+		m.xclient.message_type = aXdndFinished_;
+		m.xclient.format = 32;
+		m.xclient.data.l[0] = (long) win_;
+		m.xclient.data.l[1] = xdndVer_ >= 1 ? 1 : 0;
+		m.xclient.data.l[2] = ok ? 1 : 0;
+		m.xclient.data.l[3] = ok ? (long) aXdndActionCopy_ : (long) None;
+		XSendEvent (disp_, xdndSrc_, False, NoEventMask, &m);
+		XFlush (disp_);
+		xdndSrc_ = 0; xdndType_ = None; xdndWilling_ = false; xdndIncr_ = false;
+	}
+	void xdndEnter (const XEvent& e)
+	{
+		xdndSrc_ = (Window) ((unsigned long long) e.xclient.data.l[0] >> 32);
+		xdndVer_ = (int) (((unsigned long long) e.xclient.data.l[0] >> 24) & 0xf8);
+		std::vector<Atom> types;
+		if (e.xclient.data.l[0] & 1) types = {(Atom) (unsigned long) e.xclient.data.l[1], (Atom) (unsigned long) e.xclient.data.l[2], (Atom) (unsigned long) e.xclient.data.l[3]};
+		else {
+			Atom actual {}; int fmt {}; unsigned long n = 0, left = 0; unsigned char* data = nullptr;
+			if (XGetWindowProperty (disp_, xdndSrc_, aXdndTypeList_, 0, 64, False, XA_ATOM, &actual, &fmt, &n, &left, &data) == Success && data)
+			{
+				const Atom* list = (const Atom*) data;
+				for (unsigned long i = 0; i < n; ++i) types.push_back (list[i]);
+				XFree (data);
+			}
+		}
+		xdndType_ = None;
+		for (const Atom t : types) if (t == aTextUriList_) xdndType_ = t;
+		if (xdndType_ == None) for (const Atom t : types) if (t == aUTF8String_ || t == (Atom) XA_STRING) xdndType_ = t;
+		xdndWilling_ = xdndType_ != None;
+	}
+	void xdndPosition (const XEvent& e)
+	{
+		const int rx = (int) e.xclient.data.l[4], ry = (int) e.xclient.data.l[5]; // Zeiger auf dem Root
+		int wx = 0, wy = 0;
+		Window child {};
+		XTranslateCoordinates (disp_, DefaultRootWindow (disp_), win_, rx, ry, &wx, &wy, &child);
+		if (xdndWilling_ && (wx < 0 || wy < 0 || wx >= curW_ || wy >= curH_)) xdndWilling_ = false; // Zeiger neben unserem Fenster
+		xdndSendStatus ();
+	}
+	void xdndDropMsg (const XEvent& e)
+	{
+		const Time t = xdndVer_ >= 1 ? (Time) e.xclient.data.l[1] : CurrentTime;
+		if (!xdndWilling_ || xdndType_ == None) { xdndFinish (false); return; }
+		XConvertSelection (disp_, aXdndSelection_, xdndType_, aXdndXfer_, win_, t); // URI-Liste vom Quellefenster anfordern
+		XFlush (disp_);
+	}
+	void xdndData (const XEvent& e) // SelectionNotify: URI-Liste liegt bereit (oder kommt in Portionen)
+	{
+		if (e.xselection.property == None) { xdndFinish (false); return; }
+		if (e.xselection.property == aIncr_) // grosse Listen: INCR-Haeppchen
+		{
+			xdndIncr_ = true;
+			XDeleteProperty (disp_, win_, aIncr_); // Start: loeschen -> PropertyNotify -> Bestaetigung senden
+			XFlush (disp_);
+			return;
+		}
+		const bool done = xdndApplyData ();
+		xdndFinish (done);
+	}
+	void xdndProperty (const XEvent& e) // INCR-Takt: Quelle liefert mehr, sobald wir die INCR-Property loeschen
+	{
+		if (!xdndIncr_ || e.xproperty.atom != aIncr_ || e.xproperty.state != PropertyDelete) return;
+		long left = 0;
+		Atom actual {}; int fmt {}; unsigned long n = 0, more = 0; unsigned char* data = nullptr;
+		if (XGetWindowProperty (disp_, win_, aIncr_, 0, 1, False, XA_INTEGER, &actual, &fmt, &n, &more, &data) == Success && data)
+		{ left = *(const long*) data; XFree (data); }
+		if (left <= 0) { xdndIncr_ = false; const bool done = xdndApplyData (); xdndFinish (done); return; }
+		XEvent r {};
+		r.type = SelectionNotify;
+		r.xselection.requestor = win_;
+		r.xselection.selection = aXdndSelection_;
+		r.xselection.target = xdndType_;
+		r.xselection.property = aIncr_;
+		r.xselection.time = CurrentTime;
+		XSendEvent (disp_, xdndSrc_, False, NoEventMask, &r);
+		XFlush (disp_);
+	}
+	bool xdndApplyData () // Xfer-Property -> URIs -> erste MIDI-Datei -> model->load
+	{
+		Atom actual {}; int fmt {}; unsigned long n = 0, left = 0; unsigned char* data = nullptr;
+		bool loadedAny = false;
+		if (XGetWindowProperty (disp_, win_, aXdndXfer_, 0, 16384, True, AnyPropertyType, &actual, &fmt, &n, &left, &data) == Success && data)
+		{
+			const std::string all ((const char*) data, (const char*) data + n);
+			XFree (data);
+			size_t pos = 0;
+			while (pos < all.size () && !loadedAny)
+			{
+				size_t nl = all.find ('\n', pos);
+				if (nl == std::string::npos) nl = all.size ();
+				std::string line = all.substr (pos, nl - pos);
+				pos = nl + 1;
+				while (!line.empty () && (line.back () == '\r' || line.back () == '\n')) line.pop_back ();
+				if (line.compare (0, 7, "file://") != 0) continue; // nur lokale Dateien
+				std::string path;
+				const std::string u = line.substr (7);
+				for (size_t i = 0; i < u.size (); )
+					if (u[i] == '%' && i + 2 < u.size ())
+					{ path.push_back ((char) std::strtol (u.substr (i + 1, 2).c_str (), nullptr, 16)); i += 3; }
+					else path.push_back (u[i++]);
+				std::vector<uint8_t> b;
+				if (midiName (path) && readFile (path, b) && st_.model->load (b.data (), b.size (), baseName (path)))
+				{ loadedAny = true; st_.ui->clearMessage (); st_.changed (); }
+			}
+			if (!loadedAny) { st_.ui->setMessage ("Darin sind keine MIDI-Noten enthalten", "No MIDI notes found"); st_.changed (); }
+		}
+		XDeleteProperty (disp_, win_, aXdndXfer_);
+		XFlush (disp_);
+		return loadedAny;
 	}
 	void loop ()
 	{
@@ -329,11 +590,12 @@ private:
 						mapped_ = false;
 						break;
 					case ConfigureNotify:
+						curW_ = e.xconfigure.width; curH_ = e.xconfigure.height; // was X uns gerade wirklich gibt
 						if (e.xconfigure.width != rect.getWidth () || e.xconfigure.height != rect.getHeight ()) {
 							int w = e.xconfigure.width, h = e.xconfigure.height;
 							Ui::clampSize (w, h);
-							if (w != e.xconfigure.width || h != e.xconfigure.height) requestSize (w, h);
-							else apply (w, h); // inLoop_ -> resizeNow direkt
+							if (w != e.xconfigure.width || h != e.xconfigure.height) requestSize (w, h); // ausserhalb: Host um Resize bitten, nicht selbst skalieren
+							else apply (w, h); // inLoop_ -> resizeNow ueberspringt, da curW_/curH_ schon passen
 						}
 						break;
 					case ButtonPress:
@@ -355,15 +617,25 @@ private:
 						if (k == XK_Left || k == XK_Right) { if (st_.ui->moveFocus (k == XK_Left ? -1 : 1)) action (Action::Changed); }
 						break;
 					}
-					case ClientMessage: { // XEmbed-Nachrichten des Hosts (und spaeter Xdnd)
+					case ClientMessage: { // XEmbed-Nachrichten des Hosts und Xdnd-5 des Dateimanagers
 						const Atom xv = XInternAtom (disp_, "_XEMBED", False);
 						if (e.xclient.message_type == xv) {
 							const long what = e.xclient.data.l[2];
 							if (what == kXembedFocusIn || what == kXembedFocusOut) { /* Stufe 2: Textfelder */ }
 							else if (what == kXembedRequestFocus) sendXembed (parent_, kXembedFocusIn);
 						}
+						else if (e.xclient.message_type == aXdndEnter_) xdndEnter (e);
+						else if (e.xclient.message_type == aXdndPosition_) xdndPosition (e);
+						else if (e.xclient.message_type == aXdndDrop_) xdndDropMsg (e);
+						else if (e.xclient.message_type == aXdndLeave_) { xdndWilling_ = false; xdndIncr_ = false; }
 						break;
 					}
+					case SelectionNotify:
+						if (e.xselection.selection == aXdndSelection_) xdndData (e);
+						break;
+					case PropertyNotify:
+						xdndProperty (e);
+						break;
 				}
 			}
 		}
