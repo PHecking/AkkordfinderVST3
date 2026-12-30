@@ -761,6 +761,9 @@ war leer). PR-Body faellt Linux-Port (VST3+CLAP, Xdnd beide Richtungen, Dialoge)
 Windows-Crash-Kette (FIX #1/#2/#3, Root Cause GDI+-UAF, Nutzer: "crasht nicht")
 und Wine-Test-Haertung. Doku-Dateien (handoff.txt, CRASH_ANALYSE.md,
 crashanalysis/) sind laut Nutzer ausdruecklich MIT im PR.
+PR-Pflege (gleiche Session): out.ppm/out2.ppm waren durch Commit 0bde31f
+(Session 6) versehentlich im PR mitgerutscht - entfernt (Commit 9e9463a) und
+*.ppm in .gitignore; PR-Diff zeigt jetzt 30 Dateien statt 32.
 Naechste moegliche Schritte: Auf Feedback von PHecking warten; ggf. GitHub-Actions-
 Builds beobachten; main mit Upstream-aenderungen aktuell halten (fetch upstream,
 merge, neu testen).
