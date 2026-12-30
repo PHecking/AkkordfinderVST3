@@ -30,7 +30,7 @@ VST3, Audio Unit and CLAP plugin for chord recognition in MIDI tracks, for Cubas
 | Windows | Windows 10 and 11, 64-bit |
 | Linux | 64-bit, X11 desktop (tested under xrdp; no release package yet, build from source) |
 
-The VST3 version is in use in Cubase on Apple Silicon, the Audio Unit has been tested in Logic Pro. The CLAP version loads in REAPER and passes clap-validator. The Windows version has been tested and runs. The version for Intel Macs has seen little testing so far. The Linux version is new: it loads in REAPER on X11 desktops, dialogs and drag & drop work there. The plugins are not signed with a developer certificate or notarized.
+The VST3 version is in use in Cubase on Apple Silicon, the Audio Unit has been tested in Logic Pro. The CLAP version loads in REAPER and passes clap-validator. The Windows version has been tested and runs. The version for Intel Macs has seen little testing so far. The Linux version is new: it loads in REAPER on X11 desktops, dialogs and drag & drop work there, for VST3 as well as CLAP. The plugins are not signed with a developer certificate or notarized.
 
 ## Installation
 
@@ -79,7 +79,7 @@ mkdir -p ~/.clap   # CLAP variant: ./build.sh clap-linux
 cp build/clap-linux/Akkordfinder.clap ~/.clap/
 ```
 
-Then rescan the plug-ins in the DAW. Requirements: an X11 session (Xorg or XWayland); file dialogs (Tk, zenity or kdialog) and drag & drop via Xdnd (MIDI files in and out) work there, as verified under Reaper. The Linux CLAP has the same editor, but has not been tested in a DAW yet. Wayland without XWayland is not yet supported.
+Then rescan the plug-ins in the DAW. Requirements: an X11 session (Xorg or XWayland); file dialogs (Tk, zenity or kdialog) and drag & drop via Xdnd (MIDI files in and out) work there, as verified under Reaper. The Linux CLAP version has the same editor and also runs under Linux. Wayland without XWayland is not yet supported.
 
 The plugin appears in the DAW as an instrument, the Audio Unit and CLAP versions also as a MIDI effect named “Akkordfinder MIDI”. The interface starts in German; it can be switched to English under “Einstellungen” → “Sprache”. Note names are switched separately under “Note names”.
 
@@ -166,7 +166,7 @@ VST3-, Audio-Unit- und CLAP-Plugin zur Akkorderkennung in MIDI-Spuren, für Cuba
 | Windows | Windows 10 und 11, 64 Bit |
 | Linux | 64 Bit, X11-Desktop (unter xrdp getestet; noch kein Release-Paket, aus Quelltext bauen) |
 
-In Cubase auf Apple Silicon ist die VST3-Version im Einsatz, die Audio Unit ist in Logic Pro getestet. Die CLAP-Version lädt in REAPER und besteht den clap-validator. Die Windows-Version ist als lauffähig getestet. Die Version für Intel-Macs ist bisher wenig erprobt. Die Linux-Version ist neu: sie lädt in REAPER auf X11-Desktops, Dialoge und Drag & Drop funktionieren dort. Die Plugins sind nicht signiert oder notarisiert.
+In Cubase auf Apple Silicon ist die VST3-Version im Einsatz, die Audio Unit ist in Logic Pro getestet. Die CLAP-Version lädt in REAPER und besteht den clap-validator. Die Windows-Version ist als lauffähig getestet. Die Version für Intel-Macs ist bisher wenig erprobt. Die Linux-Version ist neu: sie lädt in REAPER auf X11-Desktops, Dialoge und Drag & Drop funktionieren dort, als VST3 wie als CLAP. Die Plugins sind nicht signiert oder notarisiert.
 
 ### Installation
 
@@ -215,7 +215,7 @@ mkdir -p ~/.clap   # CLAP-Variante: ./build.sh clap-linux
 cp build/clap-linux/Akkordfinder.clap ~/.clap/
 ```
 
-Anschließend in der DAW die Plug-ins neu einlesen. Vorausgesetzt wird eine X11-Sitzung (Xorg oder XWayland); Datei-Dialoge (Tk, zenity oder kdialog) und Drag & Drop über Xdnd (MIDI-Dateien rein und raus) funktionieren dort, unter Reaper getestet. Die CLAP-Version für Linux hat denselben Editor, ist aber noch nicht in einer DAW getestet. Wayland ohne XWayland wird noch nicht unterstützt.
+Anschließend in der DAW die Plug-ins neu einlesen. Vorausgesetzt wird eine X11-Sitzung (Xorg oder XWayland); Datei-Dialoge (Tk, zenity oder kdialog) und Drag & Drop über Xdnd (MIDI-Dateien rein und raus) funktionieren dort, unter Reaper getestet. Die CLAP-Version für Linux hat denselben Editor und läuft ebenfalls unter Linux. Wayland ohne XWayland wird noch nicht unterstützt.
 
 Das Plugin erscheint in der DAW als Instrument, als Audio Unit und CLAP zusätzlich als MIDI-Effekt „Akkordfinder MIDI“.
 
