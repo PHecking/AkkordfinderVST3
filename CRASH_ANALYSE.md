@@ -28,6 +28,8 @@ Session 6 hat den in Session 5 empfohlenen Fix umgesetzt:
    `host_win.exe` „alles bestanden“ (30 Checks, inkl. 60 Fenstern, Zombie, Pinning).
 5. Naechster Schritt: Nutzer laesst den neuen Build in Reaper (Projekt mit Akkordfinder,
    Tab-Wechsel + Fenster zu/auf – genau die Crash-Sequenz). Fehlt der Crash -> Fall abschliessen.
+   => ERLEDIGT (Session 12, echte Windows-Meldung des Nutzers): VST3 UND CLAP laufen in Reaper,
+   "crasht nicht". **Fall ist abgeschlossen** – der GDI+-Crash ist nicht mehr reproduzierbar.
 
 ## Stand (alt: ROOT CAUSE GEFUNDEN – GDI+-Static-Use-after-free; Fix noch NICHT implementiert)
 **Session 5 hat die Dumps fertig ausgewertet. Alle vier Crashes haben eine gemeinsame Ursache:**

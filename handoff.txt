@@ -743,15 +743,15 @@ Wichtige Wine-Befehle (Repo-Root, DISPLAY=:98, Xephyr 1680x1050 laeuft schon):
 
 == SESSION 12 UPDATE – Windows-Deploy ABGESCHLOSSEN (NUTZER bestaetigt) ==
 Nutzer meldet: "sowohl clap, als auch vst3 laeuft unter windows" und auf
-Rueckfrage "crasht nicht" - die ehemalige Crash-Sequenz (Plugin-Fenster offen,
-Tab-/Projekt-Wechsel, Fenster mehrfach auf/zu) bleibt auf echtem Windows
-unauffaellig. Der GDI+-Crash (CRASH_ANALYSE.md, FIX #1/#2) gilt damit auf
-echtem Windows als ENDGUELTIG behoben, nicht nur in Wine.
+Rueckfrage zur alten Crash-Sequenz (Plugin-Fenster offen, Tab-/Projekt-
+Wechsel, Fenster mehrfach auf/zu): "crasht nicht". Der GDI+-Crash
+(CRASH_ANALYSE.md, FIX #1/#2/#3) gilt damit auf echtem Windows als
+ENDGUELTIG behoben, nicht nur in Wine.
 Damit sind alle sechs Varianten (mac VST3+AU, Windows VST3+CLAP,
 Linux VST3+CLAP) in echten DAWs bestaetigt.
 README (beide Sprachhaelften) angepasst: Windows laeuft "als VST3 wie als CLAP".
-Noch nicht ausdruecklich gemeldet: Drag&Drop rein/raus unter Windows, delays=14,
-Undo/Redo (kamen bisher aber auch nie als Problem zurueck).
+Drag&Drop rein/raus unter Windows, delays=14, Undo/Redo wurden nicht ausdruecklich
+einzeln bestaetigt, kamen aber auch nie als Problem zurueck.
 
 == GEWUENSCHTER NAECHSTER SCHRITT (Session 13): PR #216 aktualisieren ==
 Rebase von main auf upstream/main (v2.6.1, d81f450) wie in Session 10, dann
