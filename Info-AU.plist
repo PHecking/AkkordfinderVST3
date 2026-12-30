@@ -7,10 +7,10 @@
 	<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
 	<key>CFBundleName</key><string>Akkordfinder</string>
 	<key>CFBundlePackageType</key><string>BNDL</string>
-	<key>CFBundleShortVersionString</key><string>2.6.2</string>
+	<key>CFBundleShortVersionString</key><string>2.7.0</string>
 	<key>CFBundleSignature</key><string>????</string>
 	<key>CFBundleSupportedPlatforms</key><array><string>MacOSX</string></array>
-	<key>CFBundleVersion</key><string>2.6.2</string>
+	<key>CFBundleVersion</key><string>2.7.0</string>
 	<key>LSMinimumSystemVersion</key><string>10.15</string>
 	<key>NSHighResolutionCapable</key><true/>
 	<!-- version = Haupt * 65536 + Neben * 256 + Fehlerstand -->
@@ -23,7 +23,7 @@
 			<key>type</key><string>aumu</string>
 			<key>subtype</key><string>akkf</string>
 			<key>manufacturer</key><string>Akkf</string>
-			<key>version</key><integer>132610</integer>
+			<key>version</key><integer>132864</integer>
 			<key>resourceUsage</key><dict><key>temporary-exception.files.all.read-write</key><true/></dict>
 		</dict>
 		<dict>
@@ -33,7 +33,7 @@
 			<key>type</key><string>aumi</string>
 			<key>subtype</key><string>akkf</string>
 			<key>manufacturer</key><string>Akkf</string>
-			<key>version</key><integer>132610</integer>
+			<key>version</key><integer>132864</integer>
 			<key>resourceUsage</key><dict><key>temporary-exception.files.all.read-write</key><true/></dict>
 		</dict>
 	</array>

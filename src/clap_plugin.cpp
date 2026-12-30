@@ -22,10 +22,15 @@ const clap_plugin_descriptor_t kDesc[2] = {
 	{CLAP_VERSION_INIT, "local.akkordfinder", "Akkordfinder", "Akkordfinder", kUrl, "", "", AKF_VERSION, "Chord recognition for MIDI parts (instrument)", kInstrument},
 	{CLAP_VERSION_INIT, "local.akkordfinder.midi", "Akkordfinder MIDI", "Akkordfinder", kUrl, "", "", AKF_VERSION, "Chord recognition for MIDI parts (note effect)", kNoteEffect},
 };
+#if defined(__APPLE__) || defined(_WIN32) || defined(__linux__)
+#define AKF_GUI 1
+#endif
 #if defined(__APPLE__)
 constexpr const char* kApi = CLAP_WINDOW_API_COCOA; const FIDString kViewType = kPlatformTypeNSView;
 #elif defined(_WIN32)
 constexpr const char* kApi = CLAP_WINDOW_API_WIN32; const FIDString kViewType = kPlatformTypeHWND;
+#elif defined(__linux__)
+constexpr const char* kApi = CLAP_WINDOW_API_X11; const FIDString kViewType = kPlatformTypeX11EmbedWindowID;
 #endif
 
 struct Plugin {
@@ -35,6 +40,10 @@ struct Plugin {
 	std::shared_ptr<Model> model = std::make_shared<Model> ();
 	const clap_host_state_t* hostState = nullptr;
 	const clap_host_gui_t* hostGui = nullptr;
+#ifdef __linux__
+	const clap_host_timer_support_t* hostTimer = nullptr;
+	const clap_host_posix_fd_support_t* hostFd = nullptr;
+#endif
 	double sampleRate = 48000;
 
 	Plugin (const clap_host_t* h, bool fx) : host (h), effect (fx) {}
@@ -171,9 +180,38 @@ struct Plugin {
 	void stopped () { chords.reset (); memset (held, 0, sizeof held); memset (pedal, 0, sizeof pedal); }
 
 	// --- Fenster (Hauptthread) ---------------------------------------------
-#if defined(__APPLE__) || defined(_WIN32)
-	struct Frame final : IPlugFrame {
+#if AKF_GUI
+	struct Frame final : IPlugFrame
+#ifdef __linux__
+		, Linux::IRunLoop
+#endif
+	{
 		Plugin* p = nullptr;
+#ifdef __linux__
+		// Uebersetzt den IRunLoop der Ansicht in die CLAP-Erweiterungen fuer Zeitgeber und Dateideskriptoren
+		Linux::ITimerHandler* timer = nullptr; clap_id timerId = CLAP_INVALID_ID;
+		Linux::IEventHandler* events = nullptr; int fd = -1;
+		tresult PLUGIN_API registerTimer (Linux::ITimerHandler* h, Linux::TimerInterval ms) SMTG_OVERRIDE
+		{
+			if (!h || timer || !p->hostTimer || !p->hostTimer->register_timer (p->host, (uint32_t)ms, &timerId)) return kResultFalse;
+			timer = h; return kResultTrue;
+		}
+		tresult PLUGIN_API unregisterTimer (Linux::ITimerHandler* h) SMTG_OVERRIDE
+		{
+			if (!h || h != timer) return kResultFalse;
+			timer = nullptr; p->hostTimer->unregister_timer (p->host, timerId); return kResultTrue;
+		}
+		tresult PLUGIN_API registerEventHandler (Linux::IEventHandler* h, Linux::FileDescriptor f) SMTG_OVERRIDE
+		{
+			if (!h || events || !p->hostFd || !p->hostFd->register_fd (p->host, f, CLAP_POSIX_FD_READ)) return kResultFalse;
+			events = h; fd = f; return kResultTrue;
+		}
+		tresult PLUGIN_API unregisterEventHandler (Linux::IEventHandler* h) SMTG_OVERRIDE
+		{
+			if (!h || h != events) return kResultFalse;
+			events = nullptr; p->hostFd->unregister_fd (p->host, fd); return kResultTrue;
+		}
+#endif
 		tresult PLUGIN_API resizeView (IPlugView* v, ViewRect* r) SMTG_OVERRIDE
 		{
 			if (!v || !r || !p->hostGui || !p->hostGui->request_resize (p->host, (uint32_t)r->getWidth (), (uint32_t)r->getHeight ())) return kResultFalse;
@@ -183,6 +221,9 @@ struct Plugin {
 		{
 			QUERY_INTERFACE (id, obj, FUnknown::iid, IPlugFrame)
 			QUERY_INTERFACE (id, obj, IPlugFrame::iid, IPlugFrame)
+#ifdef __linux__
+			QUERY_INTERFACE (id, obj, Linux::IRunLoop::iid, Linux::IRunLoop)
+#endif
 			*obj = nullptr;
 			return kNoInterface;
 		}
@@ -254,14 +295,14 @@ const clap_plugin_state_t kState = {
 		return self (p).model->loadState (b.data (), b.size ());
 	}};
 
-#if defined(__APPLE__) || defined(_WIN32)
+#if AKF_GUI
 bool apiOk (const clap_plugin_t*, const char* api, bool floating) { return !floating && api && !strcmp (api, kApi); }
 const clap_plugin_gui_t kGui = {
 	apiOk,
 	[] (const clap_plugin_t*, const char** api, bool* floating) { *api = kApi; *floating = false; return true; },
 	[] (const clap_plugin_t* p, const char* api, bool floating) { return apiOk (p, api, floating) && self (p).createView (); },
 	[] (const clap_plugin_t* p) { self (p).destroyView (); },
-	[] (const clap_plugin_t* p, double scale) { // nur Windows; auf dem Mac gelten logische Punkte
+	[] (const clap_plugin_t* p, double scale) { // Windows und Linux; auf dem Mac gelten logische Punkte
 		FUnknownPtr<IPlugViewContentScaleSupport> s (self (p).view);
 		return s && s->setContentScaleFactor ((float)scale) == kResultTrue;
 	},
@@ -288,6 +329,11 @@ const clap_plugin_gui_t kGui = {
 	[] (const clap_plugin_t* p) { return self (p).view != nullptr; }};
 #endif
 
+#ifdef __linux__
+const clap_plugin_timer_support_t kTimer = {[] (const clap_plugin_t* p, clap_id id) { auto& f = self (p).frame; if (f.timer && id == f.timerId) f.timer->onTimer (); }};
+const clap_plugin_posix_fd_support_t kFd = {[] (const clap_plugin_t* p, int fd, clap_posix_fd_flags_t) { auto& f = self (p).frame; if (f.events && fd == f.fd) f.events->onFDIsSet (fd); }};
+#endif
+
 // --- Plugin-Funktionen --------------------------------------------------------
 const clap_plugin_t* create (const clap_plugin_factory_t*, const clap_host_t* host, const char* id)
 {
@@ -301,6 +347,10 @@ const clap_plugin_t* create (const clap_plugin_factory_t*, const clap_host_t* ho
 			Plugin& s = self (p);
 			s.hostState = static_cast<const clap_host_state_t*> (s.host->get_extension (s.host, CLAP_EXT_STATE));
 			s.hostGui = static_cast<const clap_host_gui_t*> (s.host->get_extension (s.host, CLAP_EXT_GUI));
+#ifdef __linux__
+			s.hostTimer = static_cast<const clap_host_timer_support_t*> (s.host->get_extension (s.host, CLAP_EXT_TIMER_SUPPORT));
+			s.hostFd = static_cast<const clap_host_posix_fd_support_t*> (s.host->get_extension (s.host, CLAP_EXT_POSIX_FD_SUPPORT));
+#endif
 			s.model->loadSettings (); // gespeicherter Standard; ein Projekt ueberschreibt ihn
 			return true;
 		};
@@ -315,8 +365,12 @@ const clap_plugin_t* create (const clap_plugin_factory_t*, const clap_host_t* ho
 			if (!strcmp (n, CLAP_EXT_AUDIO_PORTS)) return &kAudio;
 			if (!strcmp (n, CLAP_EXT_NOTE_PORTS)) return &kNotes;
 			if (!strcmp (n, CLAP_EXT_STATE)) return &kState;
-#if defined(__APPLE__) || defined(_WIN32)
+#if AKF_GUI
 			if (!strcmp (n, CLAP_EXT_GUI)) return &kGui;
+#endif
+#ifdef __linux__
+			if (!strcmp (n, CLAP_EXT_TIMER_SUPPORT)) return &kTimer;
+			if (!strcmp (n, CLAP_EXT_POSIX_FD_SUPPORT)) return &kFd;
 #endif
 			return nullptr;
 		};

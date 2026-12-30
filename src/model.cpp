@@ -158,6 +158,15 @@ FILE* openUtf8 (const std::string& p, const char* mode) { return fopen (p.c_str 
 std::string defaultsPath (bool create)
 {
 	const char* home = getenv ("HOME");
+#ifdef __linux__
+	const char* xdg = getenv ("XDG_CONFIG_HOME");
+	if ((!xdg || *xdg != '/') && (!home || !*home)) return {};
+	std::string c = xdg && *xdg == '/' ? xdg : std::string (home) + "/.config";
+	if (create) mkdir (c.c_str (), 0700);
+	c += "/Akkordfinder";
+	if (create) mkdir (c.c_str (), 0755);
+	return c + "/Standard.akkordfinder";
+#endif
 	if (!home || !*home) return {};
 	std::string p = home;
 	for (const char* d : {"/Library", "/Application Support", "/Akkordfinder"}) { p += d; if (create) mkdir (p.c_str (), 0755); }

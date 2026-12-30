@@ -4,6 +4,7 @@
 #   ./build.sh au    Audio Unit (AUv2) fuer beide Mac-Architekturen -> build/au
 #   ./build.sh win   64-Bit-Windows (nur unter Linux/macOS mit Zig)  -> build/win
 #   ./build.sh clap-mac, clap-win   dasselbe als CLAP                -> build/clap-mac, build/clap-win
+#   ./build.sh clap-linux   CLAP fuer 64-Bit-Linux (x86_64)          -> build/clap-linux
 # Mac:   braucht die Xcode Command Line Tools (xcode-select --install)
 # Linux: braucht Zig (pip install ziglang); fuer die Mac-Pakete zusaetzlich LLVM (lld, lipo) und rcodesign (RCODESIGN=/pfad)
 # Das VST3-SDK (MIT-Lizenz) wird bei Bedarf geladen oder ueber VST3SDK=/pfad angegeben, ebenso die CLAP-Header (MIT-Lizenz) ueber CLAP=/pfad.
@@ -25,7 +26,8 @@ case $WHAT in
 	win) SRC=(src/{plugin,platform_win}.cpp); MAIN=dllmain; EXT=vst3 ;;
 	clap-mac) SRC=(src/{clap_plugin,platform_mac}.cpp); PLIST=Info-CLAP.plist; EXT=clap; EXPORT=(clap_entry) ;;
 	clap-win) SRC=(src/{clap_plugin,platform_win}.cpp); EXT=clap ;;
-	*) echo "Aufruf: ./build.sh mac|au|win|clap-mac|clap-win"; exit 1 ;;
+	clap-linux) SRC=(src/{clap_plugin,platform_linux}.cpp); EXT=clap ;;
+	*) echo "Aufruf: ./build.sh mac|au|win|clap-mac|clap-win|clap-linux"; exit 1 ;;
 esac
 SRC+=(src/{song,chords,edits,model,ui}.cpp)
 for f in base/source/{baseiids,fbuffer,fdebug,fobject,fstreamer,fstring,updatehandler}.cpp base/thread/source/flock.cpp \
@@ -58,6 +60,21 @@ if [[ $WHAT == *win ]]; then
 	mkdir -p $OUT/Contents/{x86_64-win,Resources}
 	cp "$SDK/LICENSE.txt" $OUT/Contents/Resources/LICENSE-VST3-SDK.txt
 	mv $B/Akkordfinder.dll $OUT/Contents/x86_64-win/Akkordfinder.vst3
+	echo "Fertig: $PWD/$OUT"; exit
+fi
+
+if [ $WHAT = clap-linux ]; then # braucht libx11-dev und libcairo2-dev
+	mkdir -p $B/include # nur diese beiden, damit keine Header des Systems die von Zig verdecken
+	for h in X11 cairo; do ln -sfn /usr/include/$h $B/include/$h; done
+	# Mit Zig gegen eine alte glibc gebaut, damit das Plugin auch auf aelteren Distributionen laeuft
+	if python3 -c 'import ziglang' 2>/dev/null; then CXX=(python3 -m ziglang c++ -target x86_64-linux-gnu.2.28); else CXX=(g++); fi
+	compile $B/obj "${CXX[@]}" -fPIC -isystem $B/include
+	echo '{ global: clap_entry; local: *; };' > $B/export.map
+	LIB=$(dirname "$(g++ -print-file-name=libX11.so)")
+	# nodelete: Zig bindet keinen Code ein, der statische Objekte beim Entladen aufraeumt. Sie werden erst beim
+	# Beenden der DAW freigegeben, bis dahin muss die Datei geladen bleiben.
+	"${CXX[@]}" -shared -s -o $OUT "${OBJ[@]}" "$LIB/libX11.so" "$LIB/libcairo.so" -Wl,-z,nodelete -Wl,--allow-shlib-undefined -Wl,--version-script=$B/export.map
+	cp "$SDK/LICENSE.txt" $B/LICENSE-VST3-SDK.txt; cp "$CLAP/LICENSE" $B/LICENSE-CLAP.txt
 	echo "Fertig: $PWD/$OUT"; exit
 fi
 

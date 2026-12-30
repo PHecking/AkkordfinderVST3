@@ -28,8 +28,9 @@ VST3, Audio Unit and CLAP plugin for chord recognition in MIDI tracks, for Cubas
 |---|---|
 | macOS | Apple Silicon from macOS 11, Intel from macOS 10.15 |
 | Windows | Windows 10 and 11, 64-bit |
+| Linux | 64-bit (x86_64), glibc 2.28 or newer, X11 or XWayland, CLAP only |
 
-The VST3 version is in use in Cubase on Apple Silicon, the Audio Unit has been tested in Logic Pro. The CLAP version loads in REAPER and passes clap-validator. The Windows version has been tested and runs. The version for Intel Macs has seen little testing so far. The plugins are not signed with a developer certificate or notarized.
+The VST3 version is in use in Cubase on Apple Silicon, the Audio Unit has been tested in Logic Pro. The CLAP version loads in REAPER and passes clap-validator. The Windows version has been tested and runs. The Linux version is new and has not yet been tested in a DAW. The version for Intel Macs has seen little testing so far. The plugins are not signed with a developer certificate or notarized.
 
 ## Installation
 
@@ -69,6 +70,15 @@ xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/CLAP/Akkordfinder.clap
 
 **Windows, CLAP** (`Akkordfinder-Windows-CLAP.zip`)**:** Quit the DAW, unpack the ZIP and copy the file `Akkordfinder.clap` to `C:\Program Files\Common Files\CLAP`.
 
+**Linux, CLAP** (`Akkordfinder-Linux-CLAP.zip`), for Bitwig Studio, REAPER and other DAWs with CLAP support: Quit the DAW and run in a terminal:
+
+```sh
+mkdir -p ~/.clap
+unzip -o ~/Downloads/Akkordfinder-Linux-CLAP.zip Akkordfinder.clap -d ~/.clap
+```
+
+The libraries libX11 and cairo are required, which desktop systems usually have. File dialogs need `zenity` or `kdialog`. The window opens only in DAWs that support CLAP timers.
+
 The plugin appears in the DAW as an instrument, the Audio Unit and CLAP versions also as a MIDI effect named “Akkordfinder MIDI”. The interface starts in German; it can be switched to English under “Einstellungen” → “Sprache”. Note names are switched separately under “Note names”.
 
 ## Usage
@@ -85,7 +95,7 @@ The plugin appears in the DAW as an instrument, the Audio Unit and CLAP versions
 
   ![Settings](bilder/settings-en.png)
 
-- **Zoom:** Pinch gesture, on Windows also Ctrl and mouse wheel.
+- **Zoom:** Pinch gesture, on Windows and Linux Ctrl and mouse wheel.
 - **SysEx track in Cubase:** Chord names, tempo and time signature are written to the MIDI file only on request, because Cubase creates a separate track for them. This requires “Auto Dissolve Format 0” to be enabled in Cubase under Preferences → MIDI → MIDI File.
 - Drums on channel 10 are ignored.
 
@@ -97,6 +107,7 @@ The plugin appears in the DAW as an instrument, the Audio Unit and CLAP versions
 ./build.sh win   # Windows 64-bit in build/win, using Zig
 ./build.sh clap-mac   # CLAP for macOS in build/clap-mac
 ./build.sh clap-win   # CLAP for Windows in build/clap-win
+./build.sh clap-linux # CLAP for Linux in build/clap-linux, needs libx11-dev and libcairo2-dev
 ```
 
 The script downloads the Steinberg VST3 SDK and the CLAP headers if needed. Requirements are listed at the top of the file. The packages so far were built on Linux; building directly on a Mac is intended but not yet tested.
@@ -109,12 +120,12 @@ The script downloads the Steinberg VST3 SDK and the CLAP headers if needed. Requ
 | `src/chords.*` | Chord recognition, voice leading |
 | `src/edits.*` | Edited chords |
 | `src/ui.*` | Interface, platform-independent |
-| `src/platform_mac.cpp`, `src/platform_win.cpp` | Window, drag & drop, dialogs |
+| `src/platform_mac.cpp`, `src/platform_win.cpp`, `src/platform_linux.cpp` | Window, drag & drop, dialogs |
 | `src/plugin.cpp` | VST3 integration |
 | `src/au.*`, `src/au_view.cpp` | Audio Unit integration |
 | `src/clap_plugin.cpp` | CLAP integration |
 | `shim`, `stubs` | Declarations for building the Mac plugin on Linux |
-| `tests` | Tests for recognition, plugin, editor, Audio Unit, CLAP and Windows host |
+| `tests` | Tests for recognition, plugin, editor, Audio Unit, CLAP, Windows host and Linux window |
 
 ## License
 
@@ -150,8 +161,9 @@ VST3-, Audio-Unit- und CLAP-Plugin zur Akkorderkennung in MIDI-Spuren, für Cuba
 |---|---|
 | macOS | Apple Silicon ab macOS 11, Intel ab macOS 10.15 |
 | Windows | Windows 10 und 11, 64 Bit |
+| Linux | 64 Bit (x86_64), ab glibc 2.28, X11 oder XWayland, nur CLAP |
 
-In Cubase auf Apple Silicon ist die VST3-Version im Einsatz, die Audio Unit ist in Logic Pro getestet. Die CLAP-Version lädt in REAPER und besteht den clap-validator. Die Windows-Version ist als lauffähig getestet. Die Version für Intel-Macs ist bisher wenig erprobt. Die Plugins sind nicht signiert oder notarisiert.
+In Cubase auf Apple Silicon ist die VST3-Version im Einsatz, die Audio Unit ist in Logic Pro getestet. Die CLAP-Version lädt in REAPER und besteht den clap-validator. Die Windows-Version ist als lauffähig getestet. Die Linux-Version ist neu und noch in keiner DAW getestet. Die Version für Intel-Macs ist bisher wenig erprobt. Die Plugins sind nicht signiert oder notarisiert.
 
 ### Installation
 
@@ -191,6 +203,15 @@ xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/CLAP/Akkordfinder.clap
 
 **Windows, CLAP** (`Akkordfinder-Windows-CLAP.zip`)**:** DAW beenden, ZIP entpacken und die Datei `Akkordfinder.clap` nach `C:\Program Files\Common Files\CLAP` kopieren.
 
+**Linux, CLAP** (`Akkordfinder-Linux-CLAP.zip`), für Bitwig Studio, REAPER und andere DAWs mit CLAP-Unterstützung: DAW beenden und im Terminal ausführen:
+
+```sh
+mkdir -p ~/.clap
+unzip -o ~/Downloads/Akkordfinder-Linux-CLAP.zip Akkordfinder.clap -d ~/.clap
+```
+
+Benötigt werden die Bibliotheken libX11 und cairo, die auf Desktop-Systemen meist vorhanden sind. Für Dateidialoge ist `zenity` oder `kdialog` nötig. Das Fenster öffnet sich nur in DAWs, die CLAP-Zeitgeber unterstützen.
+
 Das Plugin erscheint in der DAW als Instrument, als Audio Unit und CLAP zusätzlich als MIDI-Effekt „Akkordfinder MIDI“.
 
 ### Bedienung
@@ -207,7 +228,7 @@ Das Plugin erscheint in der DAW als Instrument, als Audio Unit und CLAP zusätzl
 
   ![Einstellungen](bilder/einstellungen.png)
 
-- **Zoom:** Pinch-Geste, unter Windows auch Strg und Mausrad.
+- **Zoom:** Pinch-Geste, unter Windows und Linux Strg und Mausrad.
 - **SysEx-Spur in Cubase:** Akkordnamen, Tempo und Taktart werden nur auf Wunsch in die MIDI-Datei geschrieben, weil Cubase dafür eine eigene Spur anlegt. Voraussetzung ist, dass in Cubase unter Programmeinstellungen → MIDI → MIDI-Datei die Option „Format 0 automatisch auflösen“ („Auto Dissolve Format 0“) eingeschaltet ist.
 - Schlagzeug auf Kanal 10 wird ignoriert.
 
@@ -219,6 +240,7 @@ Das Plugin erscheint in der DAW als Instrument, als Audio Unit und CLAP zusätzl
 ./build.sh win   # Windows 64 Bit nach build/win, mit Zig
 ./build.sh clap-mac   # CLAP für macOS nach build/clap-mac
 ./build.sh clap-win   # CLAP für Windows nach build/clap-win
+./build.sh clap-linux # CLAP für Linux nach build/clap-linux, braucht libx11-dev und libcairo2-dev
 ```
 
 Das Skript lädt bei Bedarf das VST3-SDK von Steinberg. Voraussetzungen stehen am Anfang der Datei. Die bisherigen Pakete wurden unter Linux erzeugt; der Build direkt auf einem Mac ist vorgesehen, aber noch nicht getestet.
@@ -231,12 +253,12 @@ Das Skript lädt bei Bedarf das VST3-SDK von Steinberg. Voraussetzungen stehen a
 | `src/chords.*` | Akkorderkennung, Stimmführung |
 | `src/edits.*` | Bearbeitete Akkorde |
 | `src/ui.*` | Oberfläche, plattformunabhängig |
-| `src/platform_mac.cpp`, `src/platform_win.cpp` | Fenster, Drag & Drop, Dialoge |
+| `src/platform_mac.cpp`, `src/platform_win.cpp`, `src/platform_linux.cpp` | Fenster, Drag & Drop, Dialoge |
 | `src/plugin.cpp` | VST3-Anbindung |
 | `src/au.*`, `src/au_view.cpp` | Audio-Unit-Anbindung |
 | `src/clap_plugin.cpp` | CLAP-Anbindung |
 | `shim`, `stubs` | Deklarationen zum Bauen des Mac-Plugins unter Linux |
-| `tests` | Tests für Erkennung, Plugin, Editor, Audio Unit, CLAP und Windows-Host |
+| `tests` | Tests für Erkennung, Plugin, Editor, Audio Unit, CLAP, Windows-Host und Linux-Fenster |
 
 ### Lizenz
 
