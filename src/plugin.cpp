@@ -1,6 +1,7 @@
 // VST3-Huelle: Instrument mit einem Event-Eingang und stummem Stereo-Ausgang.
 #include "model.h"
 #include "platform.h"
+#include "version.h"
 #include "public.sdk/source/main/pluginfactory.h"
 #include "public.sdk/source/vst/vstaudioprocessoralgo.h"
 #include "public.sdk/source/vst/vstsinglecomponenteffect.h"
@@ -9,8 +10,6 @@
 #include "pluginterfaces/vst/ivstevents.h"
 #include <cstring>
 #include <memory>
-
-#define AKF_VERSION "2.5.0"
 
 using namespace Steinberg;
 using namespace Steinberg::Vst;

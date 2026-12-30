@@ -1,3 +1,5 @@
+<img src="bilder/logo.svg" width="96" height="96" alt="Akkordfinder logo">
+
 # AkkordfinderVST3
 
 *[Deutsche Beschreibung weiter unten](#deutsch)*
@@ -77,7 +79,7 @@ The plugin appears in the DAW as an instrument, the Audio Unit and CLAP versions
 
   ![Chord editor](bilder/editor-en.png)
 
-- **Settings:** Background colour, language, note names and contents of the MIDI file. “Save as default” applies to newly loaded instances; everything is saved automatically in the DAW project.
+- **Settings:** Background colour, language, note names and contents of the MIDI file. “Save as default” applies to newly loaded instances; everything is saved automatically in the DAW project. “Updates on GitHub” opens the page with the latest version in the browser; the plugin itself does not check for updates.
 
   ![Settings](bilder/settings-en.png)
 
@@ -197,7 +199,7 @@ Das Plugin erscheint in der DAW als Instrument, als Audio Unit und CLAP zusätzl
 
   ![Akkord-Editor](bilder/editor.png)
 
-- **Einstellungen:** Farbhintergrund, Sprache, Notennamen und Inhalt der MIDI-Datei. „Als Standard speichern“ gilt für neu geladene Instanzen, im DAW-Projekt wird alles automatisch gesichert.
+- **Einstellungen:** Farbhintergrund, Sprache, Notennamen und Inhalt der MIDI-Datei. „Als Standard speichern“ gilt für neu geladene Instanzen, im DAW-Projekt wird alles automatisch gesichert. „Updates auf GitHub“ öffnet die Seite mit der neuesten Version im Browser; das Plugin sucht nicht selbst nach Updates.
 
   ![Einstellungen](bilder/einstellungen.png)
 

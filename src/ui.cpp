@@ -1,4 +1,5 @@
 #include "ui.h"
+#include "version.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -30,6 +31,22 @@ uint32_t mix (uint32_t a, uint32_t b, double t)
 void centered (Canvas& c, const std::string& s, Rect r, double size, bool bold, uint32_t col)
 {
 	c.text (s, r.x + (r.w - c.textWidth (s, size, bold)) / 2, r.y + (r.h - size * 1.2) / 2, size, bold, col);
+}
+
+// Logo wie bilder/logo.svg: ein A aus drei verbundenen Notenkoepfen, dem Dreiklang. Entwurf auf 96 x 96.
+void drawLogo (Canvas& c, double x, double y, double size)
+{
+	const double k = size / 96;
+	auto line = [&] (double a, double b, double d, double e) { c.line (x + a * k, y + b * k, x + d * k, y + e * k, kInk, 6.5 * k); };
+	c.fill ({x, y, size, size}, kAccent, 22 * k);
+	line (24, 71, 48, 24); line (48, 24, 72, 71); line (32.7, 54, 63.3, 54);
+	// Notenkopf: Ellipse 13 x 9,5, um 22 Grad geneigt, als Huelle von Kreisen
+	const double a = 13, b = 9.5, f = a * a - b * b, end = f / a, cs = std::cos (.384), sn = std::sin (.384);
+	for (auto [px, py] : {std::pair {48., 24.}, {24., 71.}, {72., 71.}})
+		for (int i = -4; i <= 4; ++i) {
+			const double u = end * i / 4;
+			c.circle (x + (px + u * cs) * k, y + (py - u * sn) * k, b * std::sqrt (1 - u * u / f) * k, kInk);
+		}
 }
 }
 
@@ -451,6 +468,11 @@ void Ui::drawSettings (Canvas& c)
 	for (int i = 0; i < 3; ++i) { Rect b = fileButton (i); c.fill (b, T.bg, 6); c.stroke (b, T.line, 6, 1); centered (c, lab[i], b, 12.5, true, T.text); }
 	c.text (tr ("Der Standard gilt f\xC3\xBCr neu geladene Instanzen. Im DAW-Projekt wird alles automatisch gesichert.", "The default applies to newly loaded instances. The DAW project stores everything automatically."),
 	        main_.x + 146, main_.y + 212, 11.5, false, T.dim);
+	const Rect up = updateRect ();
+	c.fill (up, T.bg, 6); c.stroke (up, T.line, 6, 1);
+	centered (c, tr ("Updates auf GitHub", "Updates on GitHub"), up, 12.5, true, T.text);
+	const std::string ver = "Version " AKF_VERSION;
+	c.text (ver, up.x + up.w - c.textWidth (ver, 11.5, false), main_.y + 212, 11.5, false, T.dim);
 }
 
 void Ui::draw (Canvas& c)
@@ -458,7 +480,8 @@ void Ui::draw (Canvas& c)
 	sync ();
 	const Theme& T = kThemes[set_.theme];
 	c.fill ({0, 0, w_, h_}, T.bg);
-	c.text ("Akkordfinder", 16, 16, 18, true, T.text);
+	drawLogo (c, 16, 15, 26);
+	c.text ("Akkordfinder", 50, 16, 18, true, T.text);
 	const bool has = hasSong ();
 	std::string info;
 	if (msgTicks_ > 0) info = msg_[set_.lang];
@@ -467,7 +490,7 @@ void Ui::draw (Canvas& c)
 		auto n = std::count_if (ana_.chords.begin (), ana_.chords.end (), [] (const Chord& h) { return h.edited; });
 		info += n ? "  \xC2\xB7  " + std::to_string (n) + tr (" bearbeitet", " edited") : tr ("  \xC2\xB7  zum Bearbeiten anklicken", "  \xC2\xB7  click a chord to edit");
 	}
-	double tx = 16 + c.textWidth ("Akkordfinder", 18, true) + 18;
+	double tx = 50 + c.textWidth ("Akkordfinder", 18, true) + 18;
 	c.pushClip ({tx, 0, setR_.x - tx - 10, 50});
 	c.text (info, tx, 21, 12, false, msgTicks_ > 0 ? T.accentText : T.dim);
 	c.popClip ();
@@ -541,6 +564,7 @@ Action Ui::mouseDown (double x, double y)
 	else if (showSettings_ && main_.has (x, y)) {
 		const Press p[3] = {Press::Default, Press::SaveSet, Press::LoadSet};
 		for (int i = 0; i < 3; ++i) if (fileButton (i).has (x, y)) { press_ = p[i]; return Action::None; }
+		if (updateRect ().has (x, y)) { press_ = Press::Updates; return Action::None; }
 		Settings n = set_;
 		for (int i = 0; i < kNumThemes; ++i) if (swatch (i).has (x, y)) n.theme = i;
 		for (int i = 0; i < 3; ++i) if (namesRect (i).has (x, y)) n.names = i;
@@ -619,6 +643,7 @@ Action Ui::mouseUp (double x, double y)
 		return Action::None;
 	}
 	if (p == Press::SaveSet && fileButton (1).has (x, y)) return Action::SaveSettings;
+	if (p == Press::Updates && updateRect ().has (x, y)) { setMessage ("GitHub-Seite im Browser ge\xC3\xB6" "ffnet", "GitHub page opened in the browser"); return Action::OpenUpdates; }
 	if (p == Press::LoadSet && fileButton (2).has (x, y)) return Action::LoadSettings;
 	if (p == Press::Clear && clear_.has (x, y)) {
 		if (hasSong ()) { m_.clear (); setMessage ("Akkorde gel\xC3\xB6scht", "Chords cleared"); }

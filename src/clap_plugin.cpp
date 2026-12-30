@@ -2,14 +2,13 @@
 //   Akkordfinder       Instrument mit stummem Ausgang und Noten-Ausgang, entspricht dem VST3-Plugin
 //   Akkordfinder MIDI  Noten-Effekt vor einem Instrument, entspricht dem MIDI-Effekt der Audio Unit
 #include "platform.h"
+#include "version.h"
 #include "pluginterfaces/gui/iplugviewcontentscalesupport.h"
 #include <clap/clap.h>
 #include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <mutex>
-
-#define AKF_VERSION "2.5.0"
 
 namespace akf {
 namespace {

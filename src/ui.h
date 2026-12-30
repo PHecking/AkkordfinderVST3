@@ -19,7 +19,7 @@ struct Canvas {
 	virtual void popClip () = 0;
 };
 
-enum class Action { None, OpenFile, SaveFile, BeginDrag, Changed, SaveSettings, LoadSettings };
+enum class Action { None, OpenFile, SaveFile, BeginDrag, Changed, SaveSettings, LoadSettings, OpenUpdates };
 
 class Ui {
 public:
@@ -65,6 +65,7 @@ private:
 	Rect extrasRect () const { return {main_.x + 146, main_.y + 146, 400, 24}; }
 	Rect namesRect (int i) const { return {main_.x + 146 + i * 140., main_.y + 117, 140, 24}; }
 	Rect fileButton (int i) const;
+	Rect updateRect () const { return {main_.x + main_.w - 16 - 150, main_.y + 177, 150, 28}; }
 	// --- Akkorde bearbeiten ---
 	enum class Ed { Root, Type, Bass, Split, Join, Remove, Auto, Undo, Done };
 	struct EdBtn { Ed what; int val; Rect r; std::string label; bool on, enabled; };
@@ -118,7 +119,7 @@ private:
 	double pos_ = 0, clkT_ = 0, clkRaw_ = 0, clkRawT_ = 0; bool clkPlay_ = false; // geglaettete Projektposition
 	bool hover_ = false;
 	const char* msg_[2] = {"", ""}; int msgTicks_ = 0;
-	enum class Press { None, Drag, Panel, Open, Save, Clear, Settings, BarDown, BarUp, Default, SaveSet, LoadSet, Lane, Border } press_ = Press::None;
+	enum class Press { None, Drag, Panel, Open, Save, Clear, Settings, BarDown, BarUp, Default, SaveSet, LoadSet, Updates, Lane, Border } press_ = Press::None;
 	double px_ = 0, py_ = 0;
 };
 

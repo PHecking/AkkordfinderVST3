@@ -4,6 +4,7 @@
 #endif
 #include "platform.h"
 #include "ui.h"
+#include "version.h"
 #include "pluginterfaces/base/keycodes.h"
 #include "pluginterfaces/gui/iplugviewcontentscalesupport.h"
 #include "public.sdk/source/common/pluginview.h"
@@ -439,6 +440,7 @@ void perform (const State& st, Action a)
 			break;
 		}
 		case Action::BeginDrag: beginDrag (st); break;
+		case Action::OpenUpdates: ShellExecuteW (st->hwnd, L"open", L"" AKF_UPDATE_URL, nullptr, nullptr, SW_SHOWNORMAL); break;
 		case Action::Changed: st->changed (); break;
 		case Action::None: break;
 	}

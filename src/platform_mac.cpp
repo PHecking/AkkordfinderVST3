@@ -3,6 +3,7 @@
 #include "platform.h"
 #include "objc.h"
 #include "ui.h"
+#include "version.h"
 #include "public.sdk/source/common/pluginview.h"
 #include "pluginterfaces/base/keycodes.h"
 #include <CoreGraphics/CoreGraphics.h>
@@ -276,6 +277,9 @@ void perform (id self, Action a, id ev)
 		case Action::BeginDrag: beginDrag (self, ev); break;
 		case Action::SaveSettings: saveSettingsFile (self); break;
 		case Action::LoadSettings: loadSettingsFile (self); break;
+		case Action::OpenUpdates:
+			msg<BOOL> (msg<id> (cls ("NSWorkspace"), "sharedWorkspace"), "openURL:", msg<id> (cls ("NSURL"), "URLWithString:", nsstr (AKF_UPDATE_URL)));
+			break;
 		case Action::Changed: st->changed (); break;
 		case Action::None: break;
 	}
