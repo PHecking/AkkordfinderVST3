@@ -565,3 +565,18 @@ Hinweise/Fallen
 - Der win-Zweig bleibt der Referenzbau fuer "SDK ohne CMake direkt kompilieren";
   die in build.sh aufgezaehlten SDK-.cpp-Dateien sind identisch, nur linuxmain.cpp
   statt dllmain.cpp und andere Linkflags.
+
+== Session 9 (Kurzsession: upstream-Merge) ==
+- upstream/main (4 Commits: 46b55d2 v2.5.0 CLAP, ccf4684 README, f30ad1b v2.6.0 Logo/Update-Link, d81f450 v2.6.1) in main gemergt; Merge-Commit 2fd6285 auf origin (Fork) gepusht, neue Tags v2.5.0/v2.6.0/v2.6.1 mit auf Fork.
+- Konflikte geloest: build.sh (linux-Zweig bleibt + clap-mac/clap-win rein; unser -gcodeview/PDB-Verhalten behalten, Upstream-CLAP-Ausgabe = einzelne .clap-Datei unter Windows) und README (CLAP-Abschnitte rein, Linux-Abschnitte bleiben).
+- Wichtig: clap_plugin.cpp nutzt unser gehaertetes ChordOut (src/chordout.h, reset() atomar/hauptthread-dsafe) - ohne unseren Fix haette CLAP dieselbe Thread-Race wie der Windows-Crash. GDI+-once und Zombie-Teardown in platform_win.cpp bleiben ebenfalls aktiv.
+- Getestet nach Merge: ./build.sh linux OK; test_clap gegen selbstgebauten Linux-CLAP 'alles bestanden'; test_chords 45/45; test_edit ok; Xephyr-Xdnd senden+empfangen OK (ui.cpp-Logo aendert dragRect nicht). Frische .so nach ~/.vst3 geroppt.
+
+== OFFENE AUFGABE (Session 10): build.sh Zweig 'clap-linux' ==
+Existiert noch NICHT (upstream hat nur clap-mac/clap-win). Manueller Build, der laeuft:
+  g++ -std=c++17 -O1 -fPIC -shared -DRELEASE=1 -DNDEBUG -I. -Ivst3sdk -Iclap/include -Wno-deprecated-declarations src/clap_plugin.cpp src/{song,chords,edits,model,ui}.cpp -o build/Akkordfinder.clap
+( clap/ = Header-Checkout v1.2.9, bereits vorhanden, gitignored; clonbar ueber build.sh-Kopf: git clone --depth 1 --branch 1.2.9 https://github.com/free-audio/clap clap )
+Hinweise fuer den Zweig: case-Eintrag 'clap-linux) SRC=(src/{clap_plugin,platform_linux}.cpp); EXT=clap ;;'; EXT=clap erzeugt bereits FLAGS -I$CLAP/include; Ausgabepfad wie bei clap-win: EINZELDATEI build/clap-linux/Akkordfinder.clap (kein Bundle), therefore vor dem linux-Bundle-Zweig abfangen wie beim win-clap-block. Unklar, ob platform_linux.cpp fuer den Editor-View im CLAP-Pfad eingebunden/vernetzt ist - clap_plugin.cpp compilierte OHNE platform_linux.cpp (View dann offen/fehlend); beim Linux-CLAP mit Editor platform_linux.cpp + X11/Cairo-/libs (-lcairo -lX11) dazunehmen und View-Andockpfad in clap_plugin.cpp pruefen (clap has_extension clap_gui... ?).
+Test: g++ -std=c++17 -O1 -I. -Iclap/include tests/test_clap.cpp src/{model,song,chords,edits}.cpp -ldl -pthread -o build/test_clap && ./build/test_clap build/Akkordfinder.clap
+Reaper: CLAP-Scanpfad; Standard ~/.clap; Installation: mkdir -p ~/.clap && cp build/Akkordfinder.clap ~/.clap/ (aktuell liegt der manuell gebaute Clap in build/Akkordfinder.clap).
+
