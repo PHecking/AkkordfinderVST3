@@ -1,6 +1,15 @@
 # Crash-Analyse: Reaper-Absturz beim Projekt-Laden/Schließen (VST3, Windows)
 
-## Stand (aktuell: FIX #2 IMPLEMENTIERT, Wine-Tests gruen – wartet auf Reaper-Gegentest)
+## Crash-Analyse: Reaper-Absturz beim Projekt-Laden/Schließen (VST3, Windows)
+
+## Stand (aktuell: ROOT CAUSE GEFUNDEN – GDI+-Static-Use-after-free; Fix noch NICHT implementiert)
+**Session 5 hat die Dumps fertig ausgewertet. Alle vier Crashes haben eine gemeinsame Ursache:**
+der GDI+-Header-Static `Gdiplus::StringFormat::genericTypographic` lebt in UNSEREM .data und
+zeigt nach `GdiplusShutdown` (in `~Gdi`) auf ein freigegebenes natives Objekt -> naechster Paint
+nach erneutem `GdiplusStartup` claunt das dangling-Objekt -> Access Violation.
+Details unten in "Session 5". Fix-Vorschlag dort = GDI+ einmal pro Modul starten, NIE shudden.
+
+## Stand (alt: FIX #2 IMPLEMENTIERT, Wine-Tests gruen – Reaper-Gegentest lief Crash, Ursache siehe Session 5)
 ### Was FIX #2 getan hat:
 1. `detach()` ist **leer**. Kein DestroyWindow/PostMessage; das Fenster ueberlebt das View-Release bewusst ("Zombie", gehoert der DAW).
 2. ViewState haengt am Fenster: `attached()` setzt `st_->self_ = st_` + `attachedFlag=true`; `removed()`/Dto loeschen das Flag. Host-Aktionen (Dialoge, requestSize, changed, Tasten, Drop) sind am Zombie abgeschaltet; Modell/Gdi/Ui bleiben per shared_ptr gueltig.
@@ -341,3 +350,104 @@ Validierte Layouts (diese Dumps, MS-Writer):
 ### Status
 - md4.py funktionsfaehig (alle 4 Dumps: Exception+Registers+Module OK).
 - HEAD: 2c884bc + commit dieser Session (md4.py + Doku).
+
+---
+
+## Session 5 (DUMP-ANALYSE ABGESCHLOSSEN – ROOT CAUSE BENANNT)
+
+### Werkzeuge (alle unter crashanalysis/, Python: build/zigenv/bin/python)
+- `md4.py` – eigener Minidump-Parser (Exception, Module, MemoryList, MemoryInfo, Thread-Kontext).
+- `stackscan.py DUMP [-w SIZE]` – findet das MemoryList-Segment, das rsp enthaelt, und listet
+  Rueckadress-Kandidaten ab rsp (gibt bei getruenkten Dumps jetzt eine klare WARNUNG statt struct.error).
+- `objdump_view.py DUMP` – Register als Modul+RVA und Hexdump-Snapshots um die Register.
+- `pe_map.py` – PE-Sektionen, RVA->Dateioffset, Importverzeichniss (ILT **und** IAT registrieren!),
+  `import_at(slot)`. Wichtige Peinlichkeit behoben: COFF-Header `<HHIIIHH` (NSym ist 4 Byte!).
+- `zig objdump` kann **keine** Disassembly – alles above ist reines Python, laeuft.
+- Hinweis: neue Windows-Dumps nutzen ggf. StreamType 9 (Memory64List,VA-Only); diese hier nutzen
+  alle Typ 5 (MemoryList) + Typ 6 (MemInfo) – md4.py unterstuetzt nur Typ 5.
+
+### Dump-Validitaet
+- `reaper.exe.9748/20236/12812.dmp`: **komplett & auswertbar** (Stack-Segment zu rsp vorhanden).
+- `reaper.exe.7524.dmp`: **getruenkt** – Datei exakt 0xC40000 Byte (12,288 MB), MemoryList
+  behauptet aber 5707 Segmente mit RVAs bis 0x142FD8F; nur 18 Segmente liegen im Dateibereich.
+  Beim Kopieren/Upload kaputtgegangen. Fuer die Analyse irrelevant (gleicher Root Cause),
+  aber bitte beim naechsten Mal per 7-Zip-archiv/volle Datei sichern.
+
+### Crashstelle exakt bestimmt (Disassembly + IAT aufgelöst)
+Alle funktionsfaehigen Dumps crashen bei RVA **0x5C6E** = `mov (%rax),%rcx` in wndProc-RVA
+0x5A20–0x64BF (Session 3), konkret im **WM_PAINT-Block** (Quellzuordnung durch IAT-Aufloesung):
+```
+0x5ae2 BeginPaint → 0x5aec GetClientRect → 0x5b0f CreateCompatibleDC → 0x5b28 CreateCompatibleBitmap
+→ 0x5b37 SelectObject → 0x5b63 GdipCreateFromHDC → 0x5b7a GdipSetSmoothingMode(4=AntiAlias)
+→ 0x5b95 GdipSetPixelOffsetMode(4=Half) → 0x5bb0 GdipSetTextRenderingHint(5=ClearTypeGridFit)
+→ GdipScaleWorldTransform(scale aus [rdi+0x1c0])
+→ Inline-Geruest von Gdiplus::StringFormat::GenericTypographic()
+→ 0x5c6e mov (%rax),%rcx   ← CRASH   → GdipCloneStringFormat (IAT-Slot 0xde278)
+```
+Gdiplus-IAT-Slots (plugin.modul): de268 GdipAlloc, de278 GdipCloneStringFormat, de298 GdipCreateFromHDC,
+de358 GdipScaleWorldTransform, de370 SetPixelOffsetMode, de378 SetSmoothingMode, de388 SetTextRenderingHint,
+de390 GdipStringFormatGetGenericTypographic.
+
+### Der entscheidende Befund
+- `rdi = Modulbasis+0xF3F58` (.data) = Adresse des GDI+-Header-Statics
+  **`Gdiplus::StringFormat::genericTypographic`** (MinGW `gdiplusheaders.h`: die Inline-Implementierung
+  von `GenericTypographic()` cacht das native `GpStringFormat*` in einem **statischen Klassenmitglied**,
+  das beim Einbinden des Headers in **jedem Modul** instantiated wird – hier also in UNSEREM .data!).
+- Crash-Kontext 9748: `*(0xF3F58) = 0x118E0830` (Heap) = **freigegebener Block** (Fault-Addresse = rax,
+  Session-3-Tabelle). 12812 analog: 0x11260xx-Bereich. 20236: 0x107AD050 – alle dieselbe Struktur.
+- `mov (%rax),%rcx` holt den Native-Zeiger aus dem StringFormat-Wrapper, direkt danach
+  `GdipCloneStringFormat` – das ist der **Kopier-Constructor** von
+  `Gdiplus::StringFormat fmt {Gdiplus::StringFormat::GenericTypographic ()};` (platform_win.cpp Zeile 81,
+  Mitglied von `GdiCanvas`, wird bei JEDEM Paint neu konstruiert).
+- Dump 7524 (aelterer Stand): identischer UAF, nur ist der Block bis zum Zugriff anders ueberschrieben
+  (rbx=0x4D4900000808) und der Crash liegt tiefer in GdiPlus.dll+0x78031 (Clone-Interner).
+- Stack-Scan 9748 ab rsp: user32-Paint-Kette (user32+0xef5c/ec40/e8cc), reaper.exe+0x1b9a20,
+  `Akkordfinder.vst3+0x5a20` (wndProc) mehrfach → bestaetigt WM_PAINT auf Reaper-Hauptthread.
+  (Der Kandidat `+0xc3490` ist ein False Positive: .rdata-Zeigerarray, kein Code.)
+- `0xC3F20` (.rdata, Inhalt qword `0x1800F3F58`) = Adress-Referenz auf den Static – die
+  `mov be318(%rip),%rdi`-Konstante; damit war rdi zweifelsfrei zugeordnet.
+
+### Mechanismus (erklaert ALLE Nutzerbeobachtungen)
+1. `Gdi::Gdi()` ruft `GdiplusStartup(&token,...)` (einmal pro Fenster),
+   `Gdi::~Gdi()` ruft **`GdiplusShutdown(token)`** (Zeile 65) – z.B. wenn das Plugin-Fenster
+   geschlossen / das Projekt mit Akkordfinder gewechselt/geladen wird (WM_NCDESTROY → gdi.reset()).
+2. `GdiplusShutdown` zerstoert die internen nativen Objekte jener GDI+-Sitzung – auch das
+   `genericTypographic`-StringFormat. **Der Static in unserem .data bleibt unveraendert zeigen**
+   (DLL ist durch FIX #2 gepinnt, .data bleibt).
+3. Naechstes Laden des Projekts / Oeffnen des Editors: neues `Gdi` → `GdiplusStartup` (neue Sitzung),
+   erster `WM_PAINT` → `GenericTypographic()` sieht "cache != null" und liefert das **laengst freie**
+   Objekt → `fmt`-Kopierctor → AV.
+4. Deshalb: immer genau DAS eine Projekt mit Akkordfinder; Tab-Wechsel und Fenster-zu/auf sind
+   dieselbe Shutdown/Startup-Sequenz; die ersten Runden "ok" waren die Projekte OHNE Akkordfinder.
+
+### Fix (NOCH NICHT UMGESETZT – Empfehlung neue Session)
+Grundsatz: **GDI+ darf innerhalb der Lebenszeit des Moduls nie heruntergefahren werden**, solange
+Header-Statiken native Objekte cachen (DLL ist gepinnt, also gefahrlos):
+1. In `struct Gdi` (src/platform_win.cpp, Zeile ~50): `token`-Mitglied ersetzen durch
+   ```cpp
+   static ULONG_PTR token ()
+   {
+       static ULONG_PTR t = [] { ULONG_PTR x = 0; Gdiplus::GdiplusStartupInput in;
+                                 Gdiplus::GdiplusStartup (&x, &in, nullptr); return x; } ();
+       return t;
+   }
+   ```
+   (Magic-Static = thread-sicher, genau ein Startup je Modul/Prozess.)
+2. `~Gdi()` ohne `GdiplusShutdown` – nur eigene Objekte freigeben:
+   `fonts.clear(); regular.reset(); semibold.reset();` (Reihenfolge egal, GDI+ bleibt an).
+3. Effekt: `GenericTypographic()`- und `FontFamily::GenericSansSerif()`-Caches der Header bleiben
+   konsistent gültig; Reaper-eigene GdiplusStartups werden durch unseren dauerhaften Token nicht
+   gestoert (GDI+ referenziert pro Token).
+4. Abgeliehene Alternativen (warum verworfen):
+   - Static-Manual-Reset vor Shutdown:_member_ `nativeFormat` ist protected, Header-abhaengig, zerbrechlich.
+   - Eigener StringFormat pro Gdi ueber Flat-API `GdipStringFormatGetGenericTypographic`:
+     funktioniert, bekampft aber nur dieses eine Cache-Beispiel; generisches Problem bleibt.
+5. Doku im Code ergaenzen (Kommentar an `~Gdi`, warum KEIN Shutdown).
+6. Wine-Repro vorab moeglich: `test_teardown`-Szenario 9 = Fenster oeffnen→schliessen→wieder oeffnen
+   →muss im ALTEN Stand (Shutdown-Version) bereits unter Wine craschen; nach Fix nicht mehr.
+   (Das bestaetigt den Mechanismus lokal, ohne Reaper.)
+
+### Naechste Schritte (neue Session)
+1. Fix (Punkte 1–3) einbauen, `./build.sh win`.
+2. Wine: Szenario "Fenster zu/auf" (Szenario-9-Ergaenzung in tests/test_teardown.cpp) + host_win neu bauen.
+3. Nutzer-laesst-Build-in-Reaper; wenn weg → Session abschliessen (Fix #3 = GDI+-Lifetime).
