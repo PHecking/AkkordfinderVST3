@@ -3,6 +3,7 @@
 #   ./build.sh mac   Universal-Bundle fuer Apple Silicon und Intel   -> build/mac
 #   ./build.sh au    Audio Unit (AUv2) fuer beide Mac-Architekturen -> build/au
 #   ./build.sh win   64-Bit-Windows (nur unter Linux/macOS mit Zig)  -> build/win
+#   ./build.sh linux 64-Bit-Linux, nativ (X11- und Cairo-Entwicklerpakete) -> build/linux
 # Mac:   braucht die Xcode Command Line Tools (xcode-select --install)
 # Linux: braucht Zig (pip install ziglang); fuer "mac" und "au" zusaetzlich LLVM (lld, lipo) und rcodesign (RCODESIGN=/pfad)
 # Das VST3-SDK (MIT-Lizenz) wird bei Bedarf geladen oder ueber VST3SDK=/pfad angegeben.
@@ -18,10 +19,11 @@ case $WHAT in
 	mac) SRC=(src/{plugin,platform_mac}.cpp); MAIN=macmain; PLIST=Info.plist; EXT=vst3; EXPORT=(GetPluginFactory bundleEntry bundleExit) ;;
 	au) SRC=(src/{au,au_view,platform_mac}.cpp); PLIST=Info-AU.plist; EXT=component; EXPORT=(AkkordfinderAUFactory) ;;
 	win) SRC=(src/{plugin,platform_win}.cpp); MAIN=dllmain; EXT=vst3 ;;
-	*) echo "Aufruf: ./build.sh mac|au|win"; exit 1 ;;
+	linux) SRC=(src/{plugin,platform_linux}.cpp); MAIN=linuxmain; EXT=vst3 ;;
+	*) echo "Aufruf: ./build.sh mac|au|win|linux"; exit 1 ;;
 esac
 SRC+=(src/{song,chords,edits,model,ui}.cpp)
-for f in base/source/{baseiids,fbuffer,fdebug,fobject,fstreamer,fstring,updatehandler}.cpp base/thread/source/flock.cpp \
+for f in base/source/{baseiids,fbuffer,fdebug,fobject,fstreamer,fstring,timer,updatehandler}.cpp base/thread/source/flock.cpp \
 	pluginterfaces/base/{conststringtable,coreiids,funknown,ustring}.cpp \
 	public.sdk/source/common/{commoniids,pluginview,memorystream}.cpp; do SRC+=("$SDK/$f"); done
 if [ $WHAT != au ]; then
@@ -46,6 +48,18 @@ if [ $WHAT = win ]; then
 	# PDB bleibt als $B/Akkordfinder.pdb liegen (Modul referenziert genau diesen Namen); nicht ins Bundle kopieren
 	cp "$SDK/LICENSE.txt" $OUT/Contents/Resources/LICENSE-VST3-SDK.txt
 	mv $B/Akkordfinder.dll $OUT/Contents/x86_64-win/Akkordfinder.vst3
+	echo "Fertig: $PWD/$OUT"; exit
+fi
+
+if [ $WHAT = linux ]; then
+	FLAGS+=(-fPIC)
+	CXX=(g++)
+	compile $B/obj "${CXX[@]}"
+	mkdir -p $OUT/Contents/{x86_64-linux,Resources}
+	"${CXX[@]}" -shared -o $B/Akkordfinder "${OBJ[@]}" -lX11 -lcairo
+	mv $B/Akkordfinder $OUT/Contents/x86_64-linux/Akkordfinder # ELF-Modul ohne Dateiendung
+	chmod 755 $OUT/Contents/x86_64-linux/Akkordfinder
+	cp "$SDK/LICENSE.txt" $OUT/Contents/Resources/LICENSE-VST3-SDK.txt
 	echo "Fertig: $PWD/$OUT"; exit
 fi
 
