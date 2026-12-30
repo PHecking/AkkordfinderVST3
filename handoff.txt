@@ -614,10 +614,9 @@ Reaper: CLAP-Scanpfad; Standard ~/.clap; Installation: mkdir -p ~/.clap && cp bu
 - INSTALLIERT: build/clap-linux/Akkordfinder.clap -> ~/.clap/ (Reaper-CLAP-Pfad).
 - README: clap-linux-Zeile in beiden Bauen-Abschnitten + ~/.clap-Installation im
   Linux-Abschnitt (als 'noch nicht in einer DAW getestet' markiert).
-- NUTZER-PRUEFUNG ausstehend: Reaper (Linux, X11!) -> Options->Plug-ins->CLAP ->
-  Re-scan; Akkordfinder (und 'Akkordfinder MIDI') sollten erscheinen, GUI oeffnen.
-  Hinweis: Reaper-CLAP-Support unter Linux ist experimentell; falls das GUI dort nicht
-  erscheint, ist clap_view_linux der Referenzlauf, um Host- und Plugin-Seite zu trennen.
+- NUTZER-PRUEFUNG ERLEDIGT (Session 10, Nutzer bestaetigt): Das CLAP funktioniert auch
+  unter Linux in der DAW (Reaper, X11) - laden, GUI, Bedienung ok.
+  Damit ist clap-linux voll staendig: build.sh-Zweig + test_clap + clap_view_linux + DAW.
 
 == GEWUENSCHTER NAECHSTER SCHRITT (Session 11, Nutzer): Windows-Version ==
 - Windows-Zweige EXISTIEREN bereits und bauen nach Session-10-Aendern fehlerfrei:
