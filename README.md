@@ -24,8 +24,9 @@ VST3 and Audio Unit plugin for chord recognition in MIDI tracks, for Cubase, Log
 |---|---|
 | macOS | Apple Silicon from macOS 11, Intel from macOS 10.15 |
 | Windows | Windows 10 and 11, 64-bit |
+| Linux | 64-bit, X11 desktop (tested under xrdp; no release package yet, build from source) |
 
-The VST3 version is in use in Cubase on Apple Silicon, the Audio Unit has been tested in Logic Pro. The versions for Windows and Intel Macs are new and have seen little testing so far. The plugins are not signed with a developer certificate or notarized.
+The VST3 version is in use in Cubase on Apple Silicon, the Audio Unit has been tested in Logic Pro. The versions for Windows and Intel Macs are new and have seen little testing so far. The Linux version is new: loading in REAPER and drawing the editor are tested, use inside a DAW is still untested. The plugins are not signed with a developer certificate or notarized.
 
 ## Installation
 
@@ -54,6 +55,15 @@ The command `auval -v aumi akkf Akkf` checks the MIDI effect, `auval -v aumu akk
 
 **Windows:** Quit the DAW, unpack the ZIP and copy the folder `Akkordfinder.vst3` to `C:\Program Files\Common Files\VST3`.
 
+**Linux:** No release package yet. Build from source (`./build.sh linux`, see Building) and copy the bundle to the user plugin folder:
+
+```sh
+mkdir -p ~/.vst3
+rsync -a --delete build/linux/Akkordfinder.vst3 ~/.vst3/
+```
+
+Then rescan the plug-ins in the DAW. Requirements: an X11 session (Xorg or XWayland); file dialogs and drag & drop are not yet implemented on Linux.
+
 The plugin appears in the DAW as an instrument, the Audio Unit also as a MIDI effect named “Akkordfinder MIDI”. The interface starts in German; it can be switched to English under “Einstellungen” → “Sprache”. Note names are switched separately under “Note names”.
 
 ## Usage
@@ -79,6 +89,7 @@ The plugin appears in the DAW as an instrument, the Audio Unit also as a MIDI ef
 ./build.sh mac   # VST3, universal bundle in build/mac
 ./build.sh au    # Audio Unit, universal bundle in build/au
 ./build.sh win   # Windows 64-bit in build/win, using Zig
+./build.sh linux # VST3 for this machine's architecture in build/linux (needs libx11-dev, libcairo2-dev)
 ```
 
 The script downloads the Steinberg VST3 SDK if needed. Requirements are listed at the top of the file. The packages so far were built on Linux; building directly on a Mac is intended but not yet tested.
@@ -91,11 +102,11 @@ The script downloads the Steinberg VST3 SDK if needed. Requirements are listed a
 | `src/chords.*` | Chord recognition, voice leading |
 | `src/edits.*` | Edited chords |
 | `src/ui.*` | Interface, platform-independent |
-| `src/platform_mac.cpp`, `src/platform_win.cpp` | Window, drag & drop, dialogs |
+| `src/platform_mac.cpp`, `src/platform_win.cpp`, `src/platform_linux.cpp` | Window, drag & drop, dialogs |
 | `src/plugin.cpp` | VST3 integration |
 | `src/au.*`, `src/au_view.cpp` | Audio Unit integration |
 | `shim`, `stubs` | Declarations for building the Mac plugin on Linux |
-| `tests` | Tests for recognition, plugin, editor, Audio Unit and Windows host |
+| `tests` | Tests for recognition, plugin, editor, Audio Unit, hosts (Windows, Linux) and the Linux GUI (in Xephyr; `tests/build_tests.sh`) |
 
 ## License
 
@@ -129,8 +140,9 @@ VST3- und Audio-Unit-Plugin zur Akkorderkennung in MIDI-Spuren, für Cubase, Log
 |---|---|
 | macOS | Apple Silicon ab macOS 11, Intel ab macOS 10.15 |
 | Windows | Windows 10 und 11, 64 Bit |
+| Linux | 64 Bit, X11-Desktop (unter xrdp getestet; noch kein Release-Paket, aus Quelltext bauen) |
 
-In Cubase auf Apple Silicon ist die VST3-Version im Einsatz, die Audio Unit ist in Logic Pro getestet. Die Versionen für Windows und Intel-Macs sind neu und bisher wenig erprobt. Die Plugins sind nicht signiert oder notarisiert.
+In Cubase auf Apple Silicon ist die VST3-Version im Einsatz, die Audio Unit ist in Logic Pro getestet. Die Versionen für Windows und Intel-Macs sind neu und bisher wenig erprobt. Die Linux-Version ist neu: Laden in Reaper und Zeichnen des Editors sind getestet, der DAW-Alltag nicht. Die Plugins sind nicht signiert oder notarisiert.
 
 ### Installation
 
@@ -159,6 +171,15 @@ Der Befehl `auval -v aumi akkf Akkf` prüft den MIDI-Effekt, `auval -v aumu akkf
 
 **Windows:** DAW beenden, ZIP entpacken und den Ordner `Akkordfinder.vst3` nach `C:\Program Files\Common Files\VST3` kopieren.
 
+**Linux:** Noch kein Release-Paket. Aus dem Quelltext bauen (`./build.sh linux`, siehe Bauen) und das Bundle in den Benutzer-Ordner kopieren:
+
+```sh
+mkdir -p ~/.vst3
+rsync -a --delete build/linux/Akkordfinder.vst3 ~/.vst3/
+```
+
+Anschließend in der DAW die Plug-ins neu einlesen. Vorausgesetzt wird eine X11-Sitzung (Xorg oder XWayland); Datei-Dialoge und Drag & Drop fehlen auf Linux noch.
+
 Das Plugin erscheint in der DAW als Instrument, die Audio Unit zusätzlich als MIDI-Effekt „Akkordfinder MIDI“.
 
 ### Bedienung
@@ -184,6 +205,7 @@ Das Plugin erscheint in der DAW als Instrument, die Audio Unit zusätzlich als M
 ./build.sh mac   # VST3, Universal-Bundle nach build/mac
 ./build.sh au    # Audio Unit, Universal-Bundle nach build/au
 ./build.sh win   # Windows 64 Bit nach build/win, mit Zig
+./build.sh linux # VST3 für die Architektur dieses Rechners nach build/linux (libx11-dev, libcairo2-dev)
 ```
 
 Das Skript lädt bei Bedarf das VST3-SDK von Steinberg. Voraussetzungen stehen am Anfang der Datei. Die bisherigen Pakete wurden unter Linux erzeugt; der Build direkt auf einem Mac ist vorgesehen, aber noch nicht getestet.
@@ -196,11 +218,11 @@ Das Skript lädt bei Bedarf das VST3-SDK von Steinberg. Voraussetzungen stehen a
 | `src/chords.*` | Akkorderkennung, Stimmführung |
 | `src/edits.*` | Bearbeitete Akkorde |
 | `src/ui.*` | Oberfläche, plattformunabhängig |
-| `src/platform_mac.cpp`, `src/platform_win.cpp` | Fenster, Drag & Drop, Dialoge |
+| `src/platform_mac.cpp`, `src/platform_win.cpp`, `src/platform_linux.cpp` | Fenster, Drag & Drop, Dialoge |
 | `src/plugin.cpp` | VST3-Anbindung |
 | `src/au.*`, `src/au_view.cpp` | Audio-Unit-Anbindung |
 | `shim`, `stubs` | Deklarationen zum Bauen des Mac-Plugins unter Linux |
-| `tests` | Tests für Erkennung, Plugin, Editor, Audio Unit und Windows-Host |
+| `tests` | Tests für Erkennung, Plugin, Editor, Audio Unit, Hosts (Windows, Linux) und GUI (Linux, in Xephyr; `tests/build_tests.sh`) |
 
 ### Lizenz
 

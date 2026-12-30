@@ -1,6 +1,7 @@
 // Kleiner VST3-Host fuer Linux: laedt das Plugin per dlopen, geht die Factory
 // durch, erzeugt Controller + Audio-Komponente und initialisiert sie. Dient der
 // Diagnose, warum Reaper beim Scan 0 Effekte meldet.
+// Bauen:  bash tests/build_tests.sh   (Kommando unten in build_host())
 #include "public.sdk/source/main/pluginfactory.h"
 #include "pluginterfaces/base/ipluginbase.h"
 #include "pluginterfaces/base/funknown.h"

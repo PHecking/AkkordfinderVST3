@@ -1,65 +1,68 @@
 HANDOFF: Linux-VST3-Version des Akkordfinders
 ==============================================
-STAND Session 5 (naechste Session hier einsetzen!)
---------------------------------------------------
-GEMELDET: Reaper erkennt/laedt das Plugin (Scan-Cache zeigt jetzt gesunden
-Eintrag: 'Akkordfinder.vst3=HASH,CRC{UID,...VSTi' - Scan-Problem erledigt),
-ABER: GUI bleibt beim Oeffnen schwarz/haengt. Beim vorherigen Versuch CRASHTE
-nicht nur Reaper, sondern der ganze xrdp-X-Server (Xorg :10 -config
-xrdp/xorg.conf) -> Remote-Desktop tot, Rechner-Neustart noetig.
+STAND Session 5 ABGESCHLOSSEN (naechste Session hier einsetzen!)
+----------------------------------------------------------------
+KURZSTATUS:
+- Build: ./build.sh linux -> build/linux/Akkordfinder.vst3 (Moduldatei
+  Contents/x86_64-linux/Akkordfinder.so). Installiert nach ~/.vst3 (rsync).
+- Reaper-Scan: funktioniert (gesunder Eintrag in
+  ~/.config/REAPER/reaper-vstplugins64.ini: 'HASH,CRC{UID,...VSTi').
+- GUI: zeichnet nach den Fixes dieser Session im Xephyr-Test korrekt
+  (Screenshot build/view_screenshot.png: komplettes UI sichtbar),
+  5 Laeufe mit attach/detach-Zyklen sauber unter ASan/UBSan.
+- OFFEN: Nutzung in Reaper unter xrdp wurde vom Nutzer noch NICHT
+  bestaetigt. Session 4 hatte dort einen Totalabsturz (Reaper + xrdp-Xorg +
+  Rechner) beim GUI-Oeffnen verursacht. Die zwei dazu passenden Bugs sind
+  behoben (unten); der Nutzer soll Reaper jetzt neu testen.
 
-URSACHEN (zwei, beide behoben in src/platform_linux.cpp):
-1. Xlib-Thread-Race: apply()/onSize() riefen XResizeWindow auf Reapers
-   Main-Thread, waehrend der Event-Thread gleichzeitig XPending/XNextEvent/
-   XFlush auf derselben Display* nutzte. XLockDisplay/XUnlockDisplay sind OHNE
-   vorheriges XInitThreads() nur Noops -> zwei Threads schrieben gleichzeitig
-   in den Verbindungs-Output-Buffer -> Protocol-Muell an den X-Server.
-   Das ist der vermutlichste Kandidat fuer den xrdp-Xorg-Crash (kann gesamten
-   Remote-Desktop mit in den Tod reiessen!).
-   FIX: XInitThreads() per call_once VOR XOpenDisplay; zusaetzlich benutzt jetzt nur
-   noch der Event-Thread Xlib auf unserer Verbindung: Groessenanfragen des
-   Host-Threads werden atomar (pending_, w<<32|h) abgelegt und im Loop
-   abgearbeitet. removed()/Destruktor joinen erst den Thread, dann XDestroy-
-   Aufrufe.
-2. Request-Flut: cairo-xlib sendet JEDE Zeichenoperation als eigenen X-Request;
-   Ui::tick() triggert waehrend Wiedergabe 60 Volldraws/s -> Tausende Requests/s
-   ueber die xrdp-Leitung -> Session-Unbenutzbar/Einfrieren.
-   FIX: kompletter Frame wird in Cairo-Image-Surface (RAM) gezeichnet, pro
-   Frame genau EIN XPutImage + XFlush. Visual/Tiefe vom Parent-Fenster
-   uebernommen. redraw() wahrend unmapped unterdruelt (mapped_-Flag).
-3. Zusaetzlich (koennte "kommt nichts/haengen bleiben" erklaeren): es wurde nie
-   der XEmbed-Handshake gemacht. Neu: _XEMBED_INFO-Property am Kindfenster +
-   _XEMBED/EMBEDDED_NOTIFY-ClientMessage an das Parent nach XMapWindow, plus
-   XSync; ClientMessage-Handler beantwortet XEMBED_REQUEST_FOCUS. Einige Hosts
-   warten auf dieses Protokoll, bevor sie das Plugin-Fenster zeigen.
+WAS SESSION 5 GEAENDERT HAT (src/platform_linux.cpp, Commit e6d6d8c):
+1. Xlib-Thread-Race (wahrscheinliche Ursache des xrdp-Xorg-Crashes):
+   onSize()/apply() riefen XResizeWindow auf Reapers Main-Thread, waehrend der
+   Event-Thread gleichzeitig XPending/XNextEvent/XFlush auf derselben
+   Display* nutzte; XLockDisplay war ohne XInitThreads() eine Noop -> zwei
+   Threads schrieben gleichzeitig in den X-Verbindungs-Buffer ->
+   Protocol-Muell, X-Server kann sterben.
+   FIX: XInitThreads() per call_once vor XOpenDisplay; Xlib auf unserer
+   Verbindung benutzt nur noch der Event-Thread (Host-Resizes nur als
+   atomare Anfrage pending_, im Loop abgearbeitet); removed()/Destruktor
+   joinen erst den Thread, dann XDestroy/Aufrufe.
+2. Request-Flut (Grund fuer "GUI schwarz/haengt": Tausende cairo-xlib-
+   Einzelrequests/s bei 60 fps ueber die RDP-Leitung):
+   FIX: Frame komplett in Cairo-Image-Surface (RAM) zeichnen, pro Frame genau
+   EIN XPutImage + XFlush. Visual/Tiefe vom Parent-Fenster uebernommen,
+   redraw() nur wenn mapped.
+3. XEmbed-Handshake ergaenzt (war vorher nie gemacht): _XEMBED_INFO-Property
+   am Kindfenster + _XEMBED/EMBEDDED_NOTIFY an das Parent nach XMapWindow;
+   XEMBED_REQUEST_FOCUS wird beantwortet. Manche Hosts zeigen das Fenster
+   ohne diesen Handshake nicht an.
 
-NEUER TEST (wichtig fuer weitere GUI-Arbeit):
-- tests/view_linux.cpp: oeffnet die echte Plugin-GUI in einem VERSCHACHTELTEN
-  X-Server. NIEMALS in der live-xrdp-Sitzung (:10) testen, sonst droht erneut
-  der Totalabsturz! Ablauf:  Xephyr -screen 1100x760 -ac :99 &   (mit DISPLAY=:10)
-  dann  DISPLAY=:99 build/view_linux <Modul.so> out.ppm
-  (Build-Befehl steht oben in der Datei; braucht SDK-IID-Quellen
-  vstinitiids/commoniids/funknown/coreiids/baseiids/fstring/fdebug/fobject/flock
-  + -ldl -lX11 -pthread; dasselbe gilt jetzt fuer tests/host_linux.cpp -
-  davor fehlten die IIDs im Link.)
-- Ergebnis: GUI zeichnet (Screenshot build/view_screenshot.ppm: UI korrekt),
-  attached/removed zweimal pro Lauf, 5 aufeinanderfolgende Laeufe sauber unter
-  ASan/UBSan, kein einziges Sanitizer-Event. tests/host_linux.cpp laeuft weiter
-  sauber. Plugin liegt aktualisiert in ~/.vst3 (rsync aus build/linux).
+SO TESTET MAN DIE GUI SICHER (merken!):
+  bash tests/build_tests.sh          # baut build/host_linux + build/view_linux
+  Xephyr -screen 1100x760 -ac :99 &  # verschachtelter X-Server (mit DISPLAY=:10 starten)
+  DISPLAY=:99 build/view_linux build/linux/Akkordfinder.vst3/Contents/x86_64-linux/Akkordfinder.so out.ppm
+  -> gibt attached/removed-Zyklus zurueck, zeichnet, prueft Screenshot auf Farben.
+  NIEMALS die Plugin-GUI direkt auf der Live-xrdp-Sitzung (:10) testen - bei
+  GUI-Bugs droht erneut der Totalabsturz des Remote-Desktops! Xvfb gibt es auf
+  dem Rechner nicht (sudo braucht Passwort); Xephyr ist installiert.
+NACHER IN REAPER (vom Nutzer): Instrument laden, GUI oeffnen.
 
-NAECHSTE SCHRITTE:
-1. Nutzer-test in Reaper unter xrdp: GUI oeffnen. Sollte Fenster zeigen und die
-   Session fluessig bleiben (nur noch 1 Bulk-Request pro Frame). Falls Reaper
-   trotzdem haengt: Scan-/Console-Ausgabe von Reaper abschreiben lassen
-   (~/.config/REAPER/reaper-install.log / -v starten) und testen, ob Reaper
-   evtl. kPlatformTypeX11EmbedWindowID ablehnt und etwas anderes anfragt
-   (isPlatformTypeSupported im Test-Host ausgeben lassen).
-2. Falls Fenster sichtbar, aber Eingabe tot: XEmbed-Event-Weiterleitung pruefen
-   (einige Hosts senden Eingaben als XEmbed-Nachrichten statt echter X-Events).
-3. Stufe 2 wie bisher: Datei-/Einstellungsdialoge (zenity), Xdnd, ContentScale,
-   README/Release.
-4. Wayland: xrdp-Session ist X11, passt. Falls Nutzer auf Wayland wechselt:
-   Reaper braucht dann XWayland; wl_surface-Zweig waere Option.
+NAECHSTE SCHRITTE (Reihenfolge):
+1. Nutzer-Rueckmeldung aus Reaper erwarten: GUI sichtbar + fluessig?
+   Falls hakt: Reaper mit -v starten und Konsolenausgabe ansehen; pruefen,
+   ob Reaper ein anderes Plattform-Interface als kPlatformTypeX11EmbedWindowID
+   anfragt (view_linux.cpp gibt isPlatformTypeSupported aus).
+2. Falls Fenster sichtbar, aber Maus/Tastatur tot: XEmbed-Event-Weiterleitung
+   pruefen (manche Hosts liefern Eingaben als _XEMBED-ClientMessages statt
+   echter X-Events; ClientMessage-Handler in platform_linux.cpp ist vorbereitet).
+3. Stufe 2: Datei-/Einstellungsdialoge (zenity/kdialog per popen; Modell-API:
+   loadSettings/saveSettings ohne Pfad nutzt defaultsPath), Xdnd-Drag&Drop
+   (MIDI rein/raus), IPlugViewContentScaleSupport (HiDPI), Zoom-Gesten.
+4. Release: release.sh um Linux-Zweig + .zip/.tar.gz-Paket erweitern, README
+   (Linux-Abschnitt ist vorbereitet, siehe README - Eintrag als 'neu, wenig
+   getestet' markiert), optional Crossbuild aarch64 via Zig.
+5. Wayland: aktuelle xrdp-Sitzung ist X11, passt. Bei Wayland-Wechsel: Reaper
+   laeuft dann unter XWayland; eigener wl_surface-Zweig waere Option
+   (kPlatformTypeWaylandSurfaceID).
 
 STAND Session 4 (erledigt, siehe unten)
 --------------------------------------

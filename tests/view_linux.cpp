@@ -3,8 +3,8 @@
 // haengt die View per attached() ein, wartet, holt einen Screenshot des Elternfensters und meldet,
 // ob etwas Nicht-Schwarzes gezeichnet wurde. Der Screenshot landet als PPM.
 //
-// Bauen:  g++ -std=c++17 -O1 -g -fsanitize=address,undefined -I. -Ivst3sdk tests/view_linux.cpp -ldl -lX11 -o build/view_linux
-// Start:  Xephyr -screen 1100x760 :99 &   (DISPLAY der Desktopsession setzen, hier :10)
+// Bauen:  bash tests/build_tests.sh
+// Start:  Xephyr -screen 1100x760 -ac :99 &   (mit DISPLAY der Desktopsession, hier :10)
 //         DISPLAY=:99 build/view_linux build/linux/Akkordfinder.vst3/Contents/x86_64-linux/Akkordfinder.so [out.ppm]
 #include "public.sdk/source/main/pluginfactory.h"
 #include "pluginterfaces/base/ipluginbase.h"
