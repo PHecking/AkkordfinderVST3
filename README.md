@@ -4,6 +4,8 @@
 
 *[Deutsche Beschreibung weiter unten](#deutsch)*
 
+![Akkordfinder, 3D view of the plugin window](bilder/plugin-3d-en.jpg)
+
 VST3, Audio Unit and CLAP plugin for chord recognition in MIDI tracks, for Cubase, Logic Pro, Bitwig Studio, REAPER and other DAWs. It reads a MIDI part, determines the chords and outputs them as MIDI.
 
 **Download and updates:** the latest version is available under [Releases](../../releases/latest). An update is installed in the same way as the first [installation](#installation). On macOS, all commands listed there are needed again each time, because macOS blocks every newly downloaded copy.
@@ -145,6 +147,8 @@ Uses the VST3 SDK, © Steinberg Media Technologies GmbH, MIT license, and the CL
 ---
 
 ## Deutsch
+
+![Akkordfinder, 3D-Ansicht des Plugin-Fensters](bilder/plugin-3d.jpg)
 
 VST3-, Audio-Unit- und CLAP-Plugin zur Akkorderkennung in MIDI-Spuren, für Cubase, Logic Pro, Bitwig Studio, REAPER und andere DAWs. Es liest einen MIDI-Part ein, ermittelt die Akkorde und gibt sie als MIDI wieder aus.
 
