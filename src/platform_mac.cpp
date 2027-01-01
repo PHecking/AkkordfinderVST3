@@ -76,6 +76,31 @@ struct CGCanvas final : Canvas {
 	{
 		return msg<CGSize> (nsstr (s), "sizeWithAttributes:", attrs (size, bold, 0xffffffff)).width;
 	}
+	void fillOutline (const Outline& o, uint32_t v) override
+	{
+		fillCol (v);
+		CGContextBeginPath (c);
+		auto p = o.pts.begin ();
+		for (char k : o.ops) {
+			if (k == 'M') { CGContextMoveToPoint (c, p->first, p->second); ++p; }
+			else if (k == 'L') { CGContextAddLineToPoint (c, p->first, p->second); ++p; }
+			else if (k == 'C') { CGContextAddCurveToPoint (c, p[0].first, p[0].second, p[1].first, p[1].second, p[2].first, p[2].second); p += 3; }
+			else CGContextClosePath (c);
+		}
+		CGContextFillPath (c);
+	}
+	void gradient (Rect r, uint32_t a, uint32_t b, double q) override
+	{
+		if (r.w <= 0 || r.h <= 0) return;
+		const CGFloat col[8] = {ch (a, 24), ch (a, 16), ch (a, 8), ch (a, 0), ch (b, 24), ch (b, 16), ch (b, 8), ch (b, 0)}, loc[2] = {0, 1};
+		CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB (); // derselbe Farbraum wie bei CGContextSetRGBFillColor
+		CGGradientRef g = CGGradientCreateWithColorComponents (cs, col, loc, 2);
+		CGContextSaveGState (c);
+		path (r, q); CGContextClip (c);
+		CGContextDrawLinearGradient (c, g, CGPoint {r.x, r.y}, CGPoint {r.x + r.w, r.y + r.h}, 3); // vor und nach dem Verlauf weiterfuellen
+		CGContextRestoreGState (c);
+		CGGradientRelease (g); CGColorSpaceRelease (cs);
+	}
 	void pushClip (Rect r) override { CGContextSaveGState (c); CGContextClipToRect (c, CGRectMake (r.x, r.y, std::max (0.0, r.w), std::max (0.0, r.h))); }
 	void popClip () override { CGContextRestoreGState (c); }
 };

@@ -68,9 +68,30 @@ std::string valid (const std::string& s) // ungueltiges UTF-8 wuerde Cairo fuer 
 	return o;
 }
 
+struct Backdrop { // fertig gezeichneter Hintergrund, Farbverlaeufe sind sonst der teuerste Teil des Bildes
+	cairo_surface_t* s = nullptr; std::string key;
+	void clear () { if (s) cairo_surface_destroy (s); s = nullptr; }
+};
+
 struct CairoCanvas final : Canvas {
 	cairo_t* c;
-	explicit CairoCanvas (cairo_t* x) : c (x) {}
+	Backdrop* back;
+	explicit CairoCanvas (cairo_t* x, Backdrop* b = nullptr) : c (x), back (b) {}
+	void layer (double w, double h, const std::string& key, const std::function<void (Canvas&)>& paint) override
+	{
+		if (!back) { paint (*this); return; }
+		if (!back->s || back->key != key) {
+			back->clear (); back->key = key;
+			back->s = cairo_image_surface_create (CAIRO_FORMAT_ARGB32, (int)std::ceil (w * pixel - .01), (int)std::ceil (h * pixel - .01));
+			cairo_t* t = cairo_create (back->s);
+			cairo_scale (t, pixel, pixel);
+			{ CairoCanvas k (t); k.pixel = pixel; paint (k); }
+			cairo_destroy (t);
+		}
+		cairo_save (c); cairo_identity_matrix (c);
+		cairo_set_source_surface (c, back->s, 0, 0); cairo_paint (c);
+		cairo_restore (c);
+	}
 	void col (uint32_t v) { cairo_set_source_rgba (c, (v >> 24) / 255., (v >> 16 & 255) / 255., (v >> 8 & 255) / 255., (v & 255) / 255.); }
 	void path (Rect r, double q)
 	{
@@ -111,6 +132,27 @@ struct CairoCanvas final : Canvas {
 		cairo_text_extents_t e;
 		cairo_text_extents (c, valid (s).c_str (), &e);
 		return e.x_advance;
+	}
+	void fillOutline (const Outline& o, uint32_t v) override
+	{
+		col (v); cairo_new_path (c);
+		auto p = o.pts.begin ();
+		for (char k : o.ops) {
+			if (k == 'M') { cairo_move_to (c, p->first, p->second); ++p; }
+			else if (k == 'L') { cairo_line_to (c, p->first, p->second); ++p; }
+			else if (k == 'C') { cairo_curve_to (c, p[0].first, p[0].second, p[1].first, p[1].second, p[2].first, p[2].second); p += 3; }
+			else cairo_close_path (c);
+		}
+		cairo_fill (c);
+	}
+	void gradient (Rect r, uint32_t a, uint32_t b, double q) override
+	{
+		if (r.w <= 0 || r.h <= 0) return;
+		// Ecke zu Ecke; die Farblinien stehen senkrecht auf der Diagonalen wie bei Core Graphics
+		cairo_pattern_t* g = cairo_pattern_create_linear (r.x, r.y, r.x + r.w, r.y + r.h);
+		for (int i = 0; i < 2; ++i) { const uint32_t v = i ? b : a; cairo_pattern_add_color_stop_rgba (g, i, (v >> 24) / 255., (v >> 16 & 255) / 255., (v >> 8 & 255) / 255., (v & 255) / 255.); }
+		cairo_set_source (c, g); path (r, q); cairo_fill (c);
+		cairo_pattern_destroy (g);
 	}
 	void pushClip (Rect r) override { cairo_save (c); cairo_new_path (c); cairo_rectangle (c, r.x, r.y, std::max (0.0, r.w), std::max (0.0, r.h)); cairo_clip (c); }
 	void popClip () override { cairo_restore (c); }
@@ -391,10 +433,12 @@ private:
 			XCloseDisplay (d_);
 		}
 		if (image_) cairo_surface_destroy (image_);
+		back_.clear ();
 		d_ = nullptr; win_ = 0; image_ = screen_ = nullptr;
 		focus_ = held_ = resizing_ = false; src_ = 0; incr_ = false;
 	}
 
+	Backdrop back_;
 	void draw ()
 	{
 		dirty_ = false;
@@ -406,7 +450,7 @@ private:
 		cairo_t* c = cairo_create (image_);
 		cairo_set_source_rgb (c, 0, 0, 0); cairo_paint (c);
 		cairo_scale (c, ui_.scale (), ui_.scale ());
-		{ CairoCanvas k (c); ui_.draw (k); }
+		{ CairoCanvas k (c, &back_); ui_.draw (k); }
 		cairo_destroy (c);
 		c = cairo_create (screen_);
 		cairo_set_operator (c, CAIRO_OPERATOR_SOURCE);

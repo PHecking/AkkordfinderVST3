@@ -7,14 +7,26 @@ namespace akf {
 
 struct Rect { double x, y, w, h; bool has (double px, double py) const { return px >= x && py >= y && px < x + w && py < y + h; } };
 
+// Umriss aus M(oveTo), L(ineTo), C(urveTo, drei Punkte) und Z (schliessen), gefuellt nach der Nonzero-Regel
+struct Outline { std::string ops; std::vector<std::pair<double, double>> pts; };
+
 struct Canvas {
+	double pixel = 1;                          // Bildpunkte je Einheit
 	virtual ~Canvas () = default;
 	virtual void fill (Rect r, uint32_t rgba, double radius = 0) = 0;
 	virtual void stroke (Rect r, uint32_t rgba, double radius, double width, bool dashed = false) = 0;
 	virtual void line (double x0, double y0, double x1, double y1, uint32_t rgba, double width) = 0;
 	virtual void circle (double cx, double cy, double r, uint32_t rgba) = 0;
+	virtual void fillOutline (const Outline& o, uint32_t rgba) = 0;
+	// Verlauf von der linken oberen zur rechten unteren Ecke
+	virtual void gradient (Rect r, uint32_t from, uint32_t to, double radius = 0) = 0;
+	// Unveraenderliche Ebene in Fenstergroesse. Die Plattform darf sie als Bild aufheben, solange key gleich bleibt.
+	virtual void layer (double w, double h, const std::string& key, const std::function<void (Canvas&)>& paint) { (void)w; (void)h; (void)key; paint (*this); }
 	virtual void text (const std::string& s, double x, double y, double size, bool bold, uint32_t rgba) = 0; // x,y = oben links
 	virtual double textWidth (const std::string& s, double size, bool bold) = 0;
+	// Schriftzug in Academico Bold, auf allen Systemen gleich (font.cpp)
+	void title (const std::string& s, double x, double y, double size, uint32_t rgba);
+	static double titleWidth (const std::string& s, double size);
 	virtual void pushClip (Rect r) = 0;
 	virtual void popClip () = 0;
 };
@@ -58,6 +70,7 @@ public:
 private:
 	struct Seg { const char* label; std::vector<const char*> items; int Settings::*field; Rect r; };
 	std::vector<Seg> segs () const;
+	void drawBackdrop (Canvas& c);             // Hintergrund und Felder mit Farbverlauf
 	void drawSettings (Canvas& c);
 	Rect swatch (int i) const;
 	Rect langRect (int i) const { return {main_.x + main_.w - 16 - 180 + i * 90., main_.y + 6, 90, 23}; }

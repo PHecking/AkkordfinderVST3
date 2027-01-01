@@ -68,6 +68,7 @@ struct Gdi { // Schriften, eine Instanz je geoeffnetem Fenster
 	std::unordered_map<std::string, double> widths;
 	std::unique_ptr<Gdiplus::FontFamily> regular, semibold;
 	bool realSemibold = false;
+	std::unique_ptr<Gdiplus::Bitmap> back; std::string backKey; // fertig gezeichneter Hintergrund
 	Gdi ()
 	{
 		startGdiplus ();
@@ -144,6 +145,43 @@ struct GdiCanvas final : Canvas {
 		Gdiplus::RectF box;
 		g.MeasureString (w.c_str (), (INT)w.size (), &r.font (size, bold), Gdiplus::PointF (0, 0), &fmt, &box);
 		return r.widths[key] = box.Width;
+	}
+	void layer (double w, double h, const std::string& key, const std::function<void (Canvas&)>& paint) override
+	{
+		if (!r.back || r.backKey != key) {
+			r.back = std::make_unique<Gdiplus::Bitmap> ((INT)std::ceil (w * pixel - .01), (INT)std::ceil (h * pixel - .01), PixelFormat32bppPARGB);
+			r.backKey = key;
+			Gdiplus::Graphics t (r.back.get ());
+			t.SetSmoothingMode (Gdiplus::SmoothingModeAntiAlias); t.SetPixelOffsetMode (Gdiplus::PixelOffsetModeHalf);
+			t.ScaleTransform (R (pixel), R (pixel));
+			GdiCanvas k (t, r); k.pixel = pixel; paint (k);
+		}
+		const Gdiplus::GraphicsState s = g.Save ();
+		g.ResetTransform ();
+		g.SetInterpolationMode (Gdiplus::InterpolationModeNearestNeighbor);
+		g.DrawImage (r.back.get (), Gdiplus::Rect (0, 0, (INT)r.back->GetWidth (), (INT)r.back->GetHeight ()), 0, 0, (INT)r.back->GetWidth (), (INT)r.back->GetHeight (), Gdiplus::UnitPixel);
+		g.Restore (s);
+	}
+	void fillOutline (const Outline& o, uint32_t v) override
+	{
+		Gdiplus::GraphicsPath p (Gdiplus::FillModeWinding);
+		auto q = o.pts.begin (); Gdiplus::PointF at;
+		auto pt = [&] { Gdiplus::PointF r (R (q->first), R (q->second)); ++q; return r; };
+		for (char k : o.ops) {
+			if (k == 'M') { p.StartFigure (); at = pt (); }
+			else if (k == 'L') { const Gdiplus::PointF e = pt (); p.AddLine (at, e); at = e; }
+			else if (k == 'C') { const Gdiplus::PointF a = pt (), b = pt (), e = pt (); p.AddBezier (at, a, b, e); at = e; }
+			else p.CloseFigure ();
+		}
+		Gdiplus::SolidBrush b (col (v));
+		g.FillPath (&b, &p);
+	}
+	void gradient (Rect a, uint32_t v0, uint32_t v1, double q) override
+	{
+		if (a.w <= 0 || a.h <= 0) return;
+		Gdiplus::LinearGradientBrush b (Gdiplus::PointF (R (a.x), R (a.y)), Gdiplus::PointF (R (a.x + a.w), R (a.y + a.h)), col (v0), col (v1));
+		b.SetWrapMode (Gdiplus::WrapModeTileFlipXY); // sonst erscheint am Rand ein Streifen in der Gegenfarbe
+		Gdiplus::GraphicsPath p; path (p, a, q); g.FillPath (&b, &p);
 	}
 	void pushClip (Rect a) override { states.push_back (g.Save ()); g.SetClip (Gdiplus::RectF (R (a.x), R (a.y), R (std::max (0.0, a.w)), R (std::max (0.0, a.h))), Gdiplus::CombineModeIntersect); }
 	void popClip () override { g.Restore (states.back ()); states.pop_back (); }

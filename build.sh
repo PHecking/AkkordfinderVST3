@@ -30,7 +30,7 @@ case $WHAT in
 	clap-linux) SRC=(src/{clap_plugin,platform_linux}.cpp); EXT=clap; EXPORT=(clap_entry) ;;
 	*) echo "Aufruf: ./build.sh mac|au|win|linux|clap-mac|clap-win|clap-linux"; exit 1 ;;
 esac
-SRC+=(src/{song,chords,edits,model,ui}.cpp)
+SRC+=(src/{song,chords,edits,model,ui,font}.cpp)
 for f in base/source/{baseiids,fbuffer,fdebug,fobject,fstreamer,fstring,updatehandler}.cpp base/thread/source/flock.cpp \
 	pluginterfaces/base/{conststringtable,coreiids,funknown,ustring}.cpp \
 	public.sdk/source/common/{commoniids,pluginview,memorystream}.cpp; do SRC+=("$SDK/$f"); done
@@ -56,11 +56,11 @@ if [[ $WHAT == *win ]]; then
 	"${CXX[@]}" -shared -s -o $B/Akkordfinder.dll "${OBJ[@]}" -lgdiplus -lgdi32 -luser32 -lole32 -loleaut32 -luuid -lshell32 -lcomdlg32 -ladvapi32
 	if [ $EXT = clap ]; then # unter Windows eine einzelne Datei
 		mv $B/Akkordfinder.dll $OUT
-		cp "$SDK/LICENSE.txt" $B/LICENSE-VST3-SDK.txt; cp "$CLAP/LICENSE" $B/LICENSE-CLAP.txt
+		cp schrift/OFL.txt $B/LICENSE-Academico.txt; cp "$SDK/LICENSE.txt" $B/LICENSE-VST3-SDK.txt; cp "$CLAP/LICENSE" $B/LICENSE-CLAP.txt
 		echo "Fertig: $PWD/$OUT"; exit
 	fi
 	mkdir -p $OUT/Contents/{x86_64-win,Resources}
-	cp "$SDK/LICENSE.txt" $OUT/Contents/Resources/LICENSE-VST3-SDK.txt
+	cp "$SDK/LICENSE.txt" $OUT/Contents/Resources/LICENSE-VST3-SDK.txt; cp schrift/OFL.txt $OUT/Contents/Resources/LICENSE-Academico.txt
 	mv $B/Akkordfinder.dll $OUT/Contents/x86_64-win/Akkordfinder.vst3
 	echo "Fertig: $PWD/$OUT"; exit
 fi
@@ -78,7 +78,7 @@ if [[ $WHAT == *linux ]]; then # braucht libx11-dev und libcairo2-dev
 	# nodelete: Zig bindet keinen Code ein, der statische Objekte beim Entladen aufraeumt. Sie werden erst beim
 	# Beenden der DAW freigegeben, bis dahin muss die Datei geladen bleiben.
 	"${CXX[@]}" -shared -s -o $BIN "${OBJ[@]}" "$LIB/libX11.so" "$LIB/libcairo.so" -Wl,--no-undefined -Wl,-z,nodelete -Wl,--allow-shlib-undefined -Wl,--version-script=$B/export.map
-	cp "$SDK/LICENSE.txt" $RES/LICENSE-VST3-SDK.txt
+	cp "$SDK/LICENSE.txt" $RES/LICENSE-VST3-SDK.txt; cp schrift/OFL.txt $RES/LICENSE-Academico.txt
 	if [ $EXT = clap ]; then cp "$CLAP/LICENSE" $RES/LICENSE-CLAP.txt; fi
 	echo "Fertig: $PWD/$OUT"; exit
 fi
@@ -115,7 +115,7 @@ else
 	"${LIPO:-llvm-lipo-18}" -create "${SLICES[@]}" -output $BIN
 fi
 chmod 755 $BIN
-cp "$SDK/LICENSE.txt" $OUT/Contents/Resources/LICENSE-VST3-SDK.txt
+cp "$SDK/LICENSE.txt" $OUT/Contents/Resources/LICENSE-VST3-SDK.txt; cp schrift/OFL.txt $OUT/Contents/Resources/LICENSE-Academico.txt
 [ $EXT = clap ] && cp "$CLAP/LICENSE" $OUT/Contents/Resources/LICENSE-CLAP.txt
 cp $PLIST $OUT/Contents/Info.plist; printf 'BNDL????' > $OUT/Contents/PkgInfo
 if [ "$(uname)" = Darwin ]; then codesign --force --sign - $OUT; else "${RCODESIGN:-rcodesign}" sign $OUT; fi

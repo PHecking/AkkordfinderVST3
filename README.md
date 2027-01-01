@@ -22,7 +22,7 @@ VST3, Audio Unit and CLAP plugin for chord recognition in MIDI tracks, for Cubas
 - The view follows playback: the playhead runs to the middle of the window, then the content scrolls
 - Root position or smooth voice leading, with or without bass note
 - Interface and note names can be set separately to English (B, C#, Eb) or German (H, Cis, Es)
-- Resizable window, eight background colours
+- Resizable window, eight backgrounds with a subtle colour gradient
 
 ## Systems
 
@@ -131,6 +131,7 @@ The script downloads the Steinberg VST3 SDK and the CLAP headers if needed. Requ
 | `src/chords.*` | Chord recognition, voice leading |
 | `src/edits.*` | Edited chords |
 | `src/ui.*` | Interface, platform-independent |
+| `src/font.cpp`, `schrift` | Wordmark in Academico |
 | `src/platform_mac.cpp`, `src/platform_win.cpp`, `src/platform_linux.cpp` | Window, drag & drop, dialogs |
 | `src/plugin.cpp` | VST3 integration |
 | `src/au.*`, `src/au_view.cpp` | Audio Unit integration |
@@ -142,7 +143,7 @@ The script downloads the Steinberg VST3 SDK and the CLAP headers if needed. Requ
 
 MIT, see [LICENSE](LICENSE).
 
-Uses the VST3 SDK, © Steinberg Media Technologies GmbH, MIT license, and the CLAP headers, © Alexandre Bique, MIT license. VST and Cubase are trademarks of Steinberg Media Technologies GmbH.
+Uses the VST3 SDK, © Steinberg Media Technologies GmbH, MIT license, and the CLAP headers, © Alexandre Bique, MIT license. The wordmark in the plugin window is set in Academico Bold, © Steinberg Media Technologies GmbH, [SIL Open Font License 1.1](schrift/OFL.txt). VST and Cubase are trademarks of Steinberg Media Technologies GmbH.
 
 ---
 
@@ -166,7 +167,7 @@ VST3-, Audio-Unit- und CLAP-Plugin zur Akkorderkennung in MIDI-Spuren, für Cuba
 - Die Ansicht folgt der Wiedergabe: Der Playhead läuft bis zur Fenstermitte, danach scrollt der Inhalt
 - Grundstellung oder Stimmführung, mit oder ohne Basston
 - Oberfläche und Notennamen getrennt auf Deutsch (H, Cis, Es) oder Englisch (B, C#, Eb)
-- Skalierbares Fenster, acht Farbhintergründe
+- Skalierbares Fenster, acht Hintergründe mit leichtem Farbverlauf
 
 ### Systeme
 
@@ -275,6 +276,7 @@ Das Skript lädt bei Bedarf das VST3-SDK von Steinberg. Voraussetzungen stehen a
 | `src/chords.*` | Akkorderkennung, Stimmführung |
 | `src/edits.*` | Bearbeitete Akkorde |
 | `src/ui.*` | Oberfläche, plattformunabhängig |
+| `src/font.cpp`, `schrift` | Schriftzug in Academico |
 | `src/platform_mac.cpp`, `src/platform_win.cpp`, `src/platform_linux.cpp` | Fenster, Drag & Drop, Dialoge |
 | `src/plugin.cpp` | VST3-Anbindung |
 | `src/au.*`, `src/au_view.cpp` | Audio-Unit-Anbindung |
@@ -286,4 +288,4 @@ Das Skript lädt bei Bedarf das VST3-SDK von Steinberg. Voraussetzungen stehen a
 
 MIT, siehe [LICENSE](LICENSE).
 
-Verwendet das VST3-SDK, © Steinberg Media Technologies GmbH, MIT-Lizenz. VST und Cubase sind Marken der Steinberg Media Technologies GmbH.
+Verwendet das VST3-SDK, © Steinberg Media Technologies GmbH, und die CLAP-Header, © Alexandre Bique, beide MIT-Lizenz. Der Schriftzug im Plugin-Fenster ist in Academico Bold gesetzt, © Steinberg Media Technologies GmbH, [SIL Open Font License 1.1](schrift/OFL.txt). VST und Cubase sind Marken der Steinberg Media Technologies GmbH.

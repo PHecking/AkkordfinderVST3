@@ -6,16 +6,16 @@
 
 namespace akf {
 namespace {
-struct Theme { const char* name; uint32_t bg, panel, line, text, dim, accentText, note, chordA, chordB; };
+struct Theme { const char* name; uint32_t bg, panel, line, text, dim, accentText, note, chordA, chordB, bgA, bgB; }; // bgA -> bgB: Verlauf des Hintergrunds, bg liegt dazwischen
 const Theme kThemes[] = {
-	{"Anthrazit",   0x17191eff, 0x20232aff, 0x343944ff, 0xeceef2ff, 0x9aa1aeff, 0xf2b13cff, 0x6f9ad8ff, 0x3a3324ff, 0x2f2b22ff},
-	{"Schwarz",     0x000000ff, 0x101113ff, 0x2c2f36ff, 0xf2f3f5ff, 0x9299a5ff, 0xf2b13cff, 0x6f9ad8ff, 0x332c1cff, 0x25211aff},
-	{"Nachtblau",   0x0f1a30ff, 0x182643ff, 0x2d3f63ff, 0xe9eef8ff, 0x98a8c6ff, 0xf2b13cff, 0x7fb2f0ff, 0x3b3a3fff, 0x2c3245ff},
-	{"Petrol",      0x0c2629ff, 0x14353aff, 0x27525aff, 0xe6f3f3ff, 0x93b5b8ff, 0xf2b13cff, 0x62c4c9ff, 0x3a4436ff, 0x263d3aff},
-	{"Waldgr\xC3\xBCn", 0x14231aff, 0x1d3125ff, 0x334c3cff, 0xeaf3ecff, 0x9cb5a4ff, 0xf2b13cff, 0x7cc492ff, 0x3f4128ff, 0x2c3827ff},
-	{"Bordeaux",    0x2a1219ff, 0x3a1b24ff, 0x5a303bff, 0xf7e9ecff, 0xc79ea8ff, 0xf2b13cff, 0xe58a9bff, 0x57312aff, 0x472528ff},
-	{"Hellgrau",    0xd9dce2ff, 0xeff1f4ff, 0xb9bec8ff, 0x1d2026ff, 0x565d6bff, 0x7a4b00ff, 0x3a6fb8ff, 0xf6dfaeff, 0xf3e7ccff},
-	{"Creme",       0xe9dfcbff, 0xf8f2e5ff, 0xcfc2a6ff, 0x2a2419ff, 0x6a5f4aff, 0x7a4b00ff, 0x4a7a86ff, 0xf5d99dff, 0xf3e4c2ff},
+	{"Anthrazit",   0x17191eff, 0x20232aff, 0x343944ff, 0xeceef2ff, 0x9aa1aeff, 0xf2b13cff, 0x6f9ad8ff, 0x3a3324ff, 0x2f2b22ff, 0x1f232dff, 0x131418ff},
+	{"Schwarz",     0x000000ff, 0x101113ff, 0x2c2f36ff, 0xf2f3f5ff, 0x9299a5ff, 0xf2b13cff, 0x6f9ad8ff, 0x332c1cff, 0x25211aff, 0x0e1016ff, 0x000000ff},
+	{"Nachtblau",   0x0f1a30ff, 0x182643ff, 0x2d3f63ff, 0xe9eef8ff, 0x98a8c6ff, 0xf2b13cff, 0x7fb2f0ff, 0x3b3a3fff, 0x2c3245ff, 0x152549ff, 0x0b1323ff},
+	{"Petrol",      0x0c2629ff, 0x14353aff, 0x27525aff, 0xe6f3f3ff, 0x93b5b8ff, 0xf2b13cff, 0x62c4c9ff, 0x3a4436ff, 0x263d3aff, 0x113336ff, 0x081c20ff},
+	{"Waldgr\xC3\xBCn", 0x14231aff, 0x1d3125ff, 0x334c3cff, 0xeaf3ecff, 0x9cb5a4ff, 0xf2b13cff, 0x7cc492ff, 0x3f4128ff, 0x2c3827ff, 0x1c3224ff, 0x0f1b14ff},
+	{"Bordeaux",    0x2a1219ff, 0x3a1b24ff, 0x5a303bff, 0xf7e9ecff, 0xc79ea8ff, 0xf2b13cff, 0xe58a9bff, 0x57312aff, 0x472528ff, 0x391824ff, 0x1f0d12ff},
+	{"Hellgrau",    0xd9dce2ff, 0xeff1f4ff, 0xb9bec8ff, 0x1d2026ff, 0x565d6bff, 0x7a4b00ff, 0x3a6fb8ff, 0xf6dfaeff, 0xf3e7ccff, 0xe6e9efff, 0xc9ced8ff},
+	{"Creme",       0xe9dfcbff, 0xf8f2e5ff, 0xcfc2a6ff, 0x2a2419ff, 0x6a5f4aff, 0x7a4b00ff, 0x4a7a86ff, 0xf5d99dff, 0xf3e4c2ff, 0xf2eadbff, 0xddcfb3ff},
 };
 constexpr int kNumThemes = sizeof (kThemes) / sizeof (kThemes[0]);
 constexpr uint32_t kAccent = 0xf2b13cff, kInk = 0x1b1609ff;
@@ -26,6 +26,21 @@ uint32_t mix (uint32_t a, uint32_t b, double t)
 	uint32_t o = 0;
 	for (int s = 0; s < 32; s += 8) { const double x = (a >> s) & 255, y = (b >> s) & 255; o |= uint32_t (x + (y - x) * t + .5) << s; }
 	return o;
+}
+
+// Farbe a, verschoben um den Abstand von b nach c
+uint32_t shift (uint32_t a, uint32_t b, uint32_t c, double k)
+{
+	uint32_t o = a & 255;
+	for (int s = 8; s < 32; s += 8) { const double v = double ((a >> s) & 255) + (double ((c >> s) & 255) - double ((b >> s) & 255)) * k; o |= uint32_t (std::clamp (v, 0.0, 255.0) + .5) << s; }
+	return o;
+}
+void backdrop (Canvas& c, const Theme& t, Rect r, double q = 0) { c.gradient (r, t.bgA, t.bgB, q); }
+// Feld auf dem Hintergrund der Flaeche a: folgt dessen Verlauf, der Abstand zum Hintergrund bleibt ueberall gleich
+void panel (Canvas& c, const Theme& t, Rect a, Rect r, double q)
+{
+	auto at = [&] (double x, double y) { return shift (t.panel, t.bg, mix (t.bgA, t.bgB, std::clamp (((x - a.x) * a.w + (y - a.y) * a.h) / (a.w * a.w + a.h * a.h), 0.0, 1.0)), 1); };
+	c.gradient (r, at (r.x, r.y), at (r.x + r.w, r.y + r.h), q);
 }
 
 void centered (Canvas& c, const std::string& s, Rect r, double size, bool bold, uint32_t col)
@@ -341,8 +356,8 @@ void Ui::drawEditor (Canvas& c)
 	if (si < 0) return;
 	const Chord& h = ana_.chords[(size_t)si];
 	const Rect e = editor ();
-	c.fill (e, T.panel); // verdeckt Klaviatur und Noten auch an den runden Ecken
-	c.fill (e, T.bg, 6); c.stroke (e, T.line, 6, 1);
+	c.pushClip (e); drawBackdrop (c); c.popClip (); // verdeckt Klaviatur und Noten auch an den runden Ecken
+	backdrop (c, T, e, 6); c.stroke (e, T.line, 6, 1);
 	c.text (h.name, e.x + 10, e.y + 6, 15, true, T.accentText);
 	const int bar = Model::startBar (song_) - 1 + (int)(std::upper_bound (ana_.bars.begin (), ana_.bars.end (), h.on + 1e-6) - ana_.bars.begin ());
 	c.text (std::string (tr ("Takt ", "Bar ")) + std::to_string (bar) + "  \xC2\xB7  \xE2\x86\x90 \xE2\x86\x92", e.x + 20 + c.textWidth (h.name, 15, true), e.y + 9, 11.5, false, T.dim);
@@ -427,8 +442,8 @@ void Ui::drawSettings (Canvas& c)
 	for (int i = 0; i < kNumThemes; ++i) {
 		const Theme& t = kThemes[i];
 		Rect s = swatch (i), b {s.x + 5, s.y, s.w - 10, 52};
-		c.fill (b, t.bg, 6);
-		c.fill ({b.x + 7, b.y + 7, b.w - 14, b.h - 14}, t.panel, 3);
+		backdrop (c, t, b, 6);
+		panel (c, t, b, {b.x + 7, b.y + 7, b.w - 14, b.h - 14}, 3);
 		c.fill ({b.x + 13, b.y + 14, b.w * .4, 3}, t.note, 1);
 		c.fill ({b.x + 13 + b.w * .3, b.y + 21, b.w * .35, 3}, t.note, 1);
 		c.fill ({b.x + 13, b.y + 32, b.w - 26, 6}, kAccent, 2);
@@ -475,13 +490,31 @@ void Ui::drawSettings (Canvas& c)
 	c.text (ver, up.x + up.w - c.textWidth (ver, 11.5, false), main_.y + 212, 11.5, false, T.dim);
 }
 
+void Ui::drawBackdrop (Canvas& c)
+{
+	const bool has = hasSong ();
+	const std::string key = std::to_string (set_.theme) + (has ? "a" : "") + (showSettings_ ? "b" : "") + (set_.midiOut ? "c" : "") + std::to_string (w_) + "x" + std::to_string (h_) + "x" + std::to_string (scale_);
+	c.layer (w_, h_, key, [&] (Canvas& k) {
+		const Theme& T = kThemes[set_.theme];
+		const Rect all {0, 0, w_, h_};
+		backdrop (k, T, all);
+		panel (k, T, all, main_, 8);
+		for (Rect r : {clear_, open_, originRect ()}) panel (k, T, all, r, 6);
+		for (auto& s : segs ()) panel (k, T, all, s.r, 6);
+		if (!showSettings_) panel (k, T, all, setR_, 6);
+		if (!has) panel (k, T, all, drag_, 8);
+		if (!set_.midiOut) panel (k, T, all, outRect (), 6);
+	});
+}
+
 void Ui::draw (Canvas& c)
 {
 	sync ();
 	const Theme& T = kThemes[set_.theme];
-	c.fill ({0, 0, w_, h_}, T.bg);
+	c.pixel = scale_;
+	drawBackdrop (c);
 	drawLogo (c, 16, 15, 26);
-	c.text ("Akkordfinder", 50, 16, 18, true, T.text);
+	c.title ("Akkordfinder", 50, 15.5, 19, T.text);
 	const bool has = hasSong ();
 	std::string info;
 	if (msgTicks_ > 0) info = msg_[set_.lang];
@@ -490,21 +523,22 @@ void Ui::draw (Canvas& c)
 		auto n = std::count_if (ana_.chords.begin (), ana_.chords.end (), [] (const Chord& h) { return h.edited; });
 		info += n ? "  \xC2\xB7  " + std::to_string (n) + tr (" bearbeitet", " edited") : tr ("  \xC2\xB7  zum Bearbeiten anklicken", "  \xC2\xB7  click a chord to edit");
 	}
-	double tx = 50 + c.textWidth ("Akkordfinder", 18, true) + 18;
+	double tx = 50 + Canvas::titleWidth ("Akkordfinder", 19) + 18;
+	double isz = 12;
+	while (isz > 9 && c.textWidth (info, isz, false) > setR_.x - tx - 10) isz -= .25;
 	c.pushClip ({tx, 0, setR_.x - tx - 10, 50});
-	c.text (info, tx, 21, 12, false, msgTicks_ > 0 ? T.accentText : T.dim);
+	c.text (info, tx, 21 + (12 - isz) * .96, isz, false, msgTicks_ > 0 ? T.accentText : T.dim);
 	c.popClip ();
 
 	const bool undo = !has && m_.canUndoClear ();
-	c.fill (clear_, T.panel, 6); c.stroke (clear_, T.line, 6, 1);
+	c.stroke (clear_, T.line, 6, 1);
 	centered (c, undo ? tr ("R\xC3\xBC" "ckg\xC3\xA4ngig", "Undo") : tr ("L\xC3\xB6schen", "Clear"), clear_, 12.5, true, has || undo ? T.text : T.dim);
-	c.fill (setR_, showSettings_ ? kAccent : T.panel, 6);
+	if (showSettings_) c.fill (setR_, kAccent, 6);
 	if (!showSettings_) c.stroke (setR_, T.line, 6, 1);
 	centered (c, showSettings_ ? tr ("Fertig", "Done") : tr ("Einstellungen", "Settings"), setR_, 12.5, true, showSettings_ ? kInk : T.text);
-	c.fill (open_, T.panel, 6); c.stroke (open_, T.line, 6, 1);
+	c.stroke (open_, T.line, 6, 1);
 	centered (c, tr ("\xC3\x96" "ffnen \xE2\x80\xA6", "Open \xE2\x80\xA6"), open_, 12.5, true, T.text);
 
-	c.fill (main_, T.panel, 8);
 	auto big = [&] (const std::string& a, const std::string& b) {
 		centered (c, a, {main_.x, main_.y + main_.h / 2 - 32, main_.w, 24}, 17, true, T.text);
 		centered (c, b, {main_.x, main_.y + main_.h / 2 - 2, main_.w, 20}, 12.5, false, T.dim);
@@ -520,7 +554,6 @@ void Ui::draw (Canvas& c)
 
 	for (auto& s : segs ()) {
 		c.text (s.label, 16, s.r.y + 6, 12.5, false, T.dim);
-		c.fill (s.r, T.panel, 6);
 		double w = s.r.w / (double)s.items.size ();
 		for (size_t i = 0; i < s.items.size (); ++i) {
 			Rect r {s.r.x + w * (double)i, s.r.y, w, s.r.h};
@@ -530,7 +563,7 @@ void Ui::draw (Canvas& c)
 		}
 	}
 
-	c.fill (drag_, has ? kAccent : T.panel, 8);
+	if (has) c.fill (drag_, kAccent, 8);
 	uint32_t ink = has ? kInk : T.dim;
 	Rect d = dragRect ();
 	// Griffpunkte
@@ -540,10 +573,10 @@ void Ui::draw (Canvas& c)
 	c.stroke (save_, has ? 0x1b160988 : T.line, 5, 1);
 	centered (c, tr ("Als Datei sichern \xE2\x80\xA6", "Save as file \xE2\x80\xA6"), save_, 12, true, ink);
 	const Rect mo = outRect (), o = originRect ();
-	c.fill (mo, set_.midiOut ? kAccent : T.panel, 6);
+	if (set_.midiOut) c.fill (mo, kAccent, 6);
 	if (!set_.midiOut) c.stroke (mo, T.line, 6, 1);
 	centered (c, set_.midiOut ? tr ("MIDI-Out an", "MIDI Out on") : tr ("MIDI-Out aus", "MIDI Out off"), mo, 12, true, set_.midiOut ? kInk : T.dim);
-	c.fill (o, T.panel, 6); c.stroke (o, T.line, 6, 1);
+	c.stroke (o, T.line, 6, 1);
 	const int bar = has ? Model::startBar (song_) : 1;
 	const uint32_t up = has ? T.text : T.dim, down = has && bar > 1 ? T.text : T.dim;
 	const double my = o.y + o.h / 2, x0 = o.x + 11, x1 = o.x + o.w - 11;

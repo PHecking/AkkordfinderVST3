@@ -55,6 +55,8 @@ static akf::Bytes chords () { akf::Bytes b; with ([&] (akf::Model& m) { b = m.mi
 static std::string title () { std::string s; with ([&] (akf::Model& m) { s = m.exportName (); }); return s; }
 static void shot (const char* f) { XWindowAttributes a; XGetWindowAttributes (d, content, &a); XImage* im = XGetImage (d, content, 0, 0, a.width, a.height, AllPlanes, ZPixmap); auto* s = cairo_image_surface_create_for_data ((unsigned char*)im->data, CAIRO_FORMAT_RGB24, a.width, a.height, im->bytes_per_line); cairo_surface_write_to_png (s, f); cairo_surface_destroy (s); XDestroyImage (im); }
 static unsigned long pixel (int x, int y) { XImage* im = XGetImage (d, content, x, y, 1, 1, AllPlanes, ZPixmap); unsigned long v = XGetPixel (im, 0, 0) & 0xffffff; XDestroyImage (im); return v; }
+// Hintergrund Anthrazit: oben links 1f232d, unten rechts 131418
+static bool verlauf () { auto nah = [] (unsigned long a, unsigned long b) { for (int k = 0; k < 24; k += 8) if (std::abs (int (a >> k & 255) - int (b >> k & 255)) > 1) return false; return true; }; return nah (pixel (1, 1), 0x1f232d) && nah (pixel (838, 455), 0x131418); }
 static void send (Window to, const char* what, long a, long b = 0, long c = 0, long e4 = 0, long e5 = 0) { XEvent m {}; m.xclient.type = ClientMessage; m.xclient.window = to; m.xclient.message_type = A (what); m.xclient.format = 32; long l[5] = {a, b, c, e4, e5}; std::copy (l, l + 5, m.xclient.data.l); XSendEvent (d, to, False, NoEventMask, &m); XSync (d, False); }
 static void put (const std::string& p, const akf::Bytes& b) { std::ofstream (p, std::ios::binary).write ((const char*)b.data (), b.size ()); }
 static akf::Bytes get (const std::string& p) { std::ifstream f (p, std::ios::binary); return akf::Bytes ((std::istreambuf_iterator<char> (f)), {}); }
@@ -78,7 +80,7 @@ int main (int argc, char** argv)
 	clap_window_t win {}; win.api = "x11"; win.x11 = content;
 	ck ("create", g->create (P, "x11", false)); ck ("Skalierung 150 %", g->set_scale (P, 1.5) && g->get_size (P, &w, &h) && w == 1260 && h == 705); g->set_scale (P, 1); ck ("Groesse", g->get_size (P, &w, &h) && w == 840 && h == 470);
 	{ clap_window_t no = win; no.x11 = 0x1ffffff; ck ("ungueltiges Elternfenster", !g->set_parent (P, &no) && tm.empty () && fd.empty ()); }
-	ck ("set_parent", g->set_parent (P, &win)); pump (); Window c = child (); ck ("Kindfenster, Zeitgeber, Deskriptor", c && tm.size () == 1 && fd.size () == 1); shot ("/tmp/lx0.png"); ck ("gezeichnet", pixel (300, 5) == 0x17191e);
+	ck ("set_parent", g->set_parent (P, &win)); pump (); Window c = child (); ck ("Kindfenster, Zeitgeber, Deskriptor", c && tm.size () == 1 && fd.size () == 1); shot ("/tmp/lx0.png"); ck ("gezeichnet", verlauf ());
 	// Datei hineinziehen: der Test spielt den Dateimanager
 	Window src = XCreateSimpleWindow (d, root, 0, 700, 10, 10, 0, 0, 0); std::string data; Atom offered = A ("text/uri-list"); int status = -1, finished = -1; bool incr = false; size_t sent = 0; Window rq = 0; Atom rp = 0;
 	onEvent = [&] (XEvent& e) {
@@ -119,7 +121,7 @@ int main (int argc, char** argv)
 	got.clear (); take = false; dragOut (1050, 250); ck ("Ziel lehnt ab", got.empty () && leave >= 1); take = true; got.clear (); dragOut (1050, 250, true); ck ("Esc bricht ab", got.empty ()); enter = 0; dragOut (400, 200); ck ("nicht auf sich selbst", enter == 0 && other == 0); got.clear (); dragOut (1050, 250); ck ("danach erneut moeglich", !got.empty ()); ck ("Zeiger wieder frei", XGrabPointer (d, root, False, 0, GrabModeAsync, GrabModeAsync, 0, 0, CurrentTime) == GrabSuccess); XUngrabPointer (d, CurrentTime);
 	// Abbau
 	const auto st = save (); click (c, 780, 28); pump (40); g->destroy (P); XSync (d, False); ck ("Abbau trotz offenem Dialog", !child () && tm.empty () && fd.empty ());
-	fds = false; const clap_plugin_t* q = f->create_plugin (f, &host, "local.akkordfinder.midi"); q->init (q); std::swap (P, q); restore (st); ck ("ohne Deskriptoren", g->create (P, "x11", false) && g->set_parent (P, &win)); pump (); ck ("zeichnet", pixel (300, 5) == 0x17191e); dirty = 0; click (child (), 680, 28); ck ("bedienbar", dirty > 0 && notes () == 0);
+	fds = false; const clap_plugin_t* q = f->create_plugin (f, &host, "local.akkordfinder.midi"); q->init (q); std::swap (P, q); restore (st); ck ("ohne Deskriptoren", g->create (P, "x11", false) && g->set_parent (P, &win)); pump (); ck ("zeichnet", verlauf ()); dirty = 0; click (child (), 680, 28); ck ("bedienbar", dirty > 0 && notes () == 0);
 	XDestroyWindow (d, content); XSync (d, False); pump (); click (top, 1, 1); P->destroy (P); ck ("Host zerstoert sein Fenster zuerst", tm.empty ()); P = q; fds = true;
 	content = XCreateSimpleWindow (d, top, 0, 0, 840, 470, 0, 0, 0xff00ff); XMapWindow (d, content); XSync (d, False); win.x11 = content; bool all = true; for (int i = 0; i < 40; ++i) { all = all && g->create (P, "x11", false) && g->set_parent (P, &win); pump (16); g->destroy (P); } ck ("40-mal geoeffnet", all && tm.empty () && fd.empty ());
 	timers = false; q = f->create_plugin (f, &host, "local.akkordfinder"); q->init (q); std::swap (P, q); ck ("ohne Zeitgeber sauber abgelehnt", g->create (P, "x11", false) && !g->set_parent (P, &win)); P->destroy (P); P = q; P->destroy (P); ck ("nur Hauptthread", threadOk);

@@ -17,6 +17,27 @@ struct CC : Canvas {
 	void font (double z, bool b) { cairo_select_font_face (c, "Helvetica", CAIRO_FONT_SLANT_NORMAL, b ? CAIRO_FONT_WEIGHT_BOLD : CAIRO_FONT_WEIGHT_NORMAL); cairo_set_font_size (c, z); }
 	void text (const std::string& t, double x, double y, double z, bool b, uint32_t v) override { font (z, b); col (v); cairo_move_to (c, x, y + z * .95); cairo_show_text (c, t.c_str ()); }
 	double textWidth (const std::string& t, double z, bool b) override { font (z, b); cairo_text_extents_t e; cairo_text_extents (c, t.c_str (), &e); return e.x_advance; }
+	void fillOutline (const Outline& o, uint32_t v) override
+	{
+		col (v); cairo_new_path (c);
+		auto p = o.pts.begin ();
+		for (char k : o.ops) {
+			if (k == 'M') { cairo_move_to (c, p->first, p->second); ++p; }
+			else if (k == 'L') { cairo_line_to (c, p->first, p->second); ++p; }
+			else if (k == 'C') { cairo_curve_to (c, p[0].first, p[0].second, p[1].first, p[1].second, p[2].first, p[2].second); p += 3; }
+			else cairo_close_path (c);
+		}
+		cairo_fill (c);
+	}
+	void gradient (Rect r, uint32_t a, uint32_t b, double q) override
+	{
+		if (r.w <= 0 || r.h <= 0) return;
+		// Ecke zu Ecke; die Farblinien stehen senkrecht auf der Diagonalen wie bei Core Graphics
+		cairo_pattern_t* g = cairo_pattern_create_linear (r.x, r.y, r.x + r.w, r.y + r.h);
+		for (int i = 0; i < 2; ++i) { const uint32_t v = i ? b : a; cairo_pattern_add_color_stop_rgba (g, i, (v >> 24) / 255., (v >> 16 & 255) / 255., (v >> 8 & 255) / 255., (v & 255) / 255.); }
+		cairo_set_source (c, g); path (r, q); cairo_fill (c);
+		cairo_pattern_destroy (g);
+	}
 	void pushClip (Rect r) override { cairo_save (c); cairo_rectangle (c, r.x, r.y, r.w, r.h); cairo_clip (c); }
 	void popClip () override { cairo_restore (c); }
 };
